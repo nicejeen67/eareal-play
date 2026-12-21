@@ -1,0 +1,61 @@
+body.preparing{background:radial-gradient(ellipse at 32% 25%,#253142,#120f1a 78%) fixed}
+.preparing main{max-width:1100px;margin:clamp(8px,3vh,36px) auto}
+.preparing .hero-banner{background:none;min-height:0;padding:0 2px 5px;border:0}
+.preparing .hero-banner p{display:none}
+.preparing .hero-banner h1{font-size:1.3rem;color:var(--gold);font-family:serif}
+.preparing #account-actions{font-size:.85rem}
+#ready{display:grid;grid-template-columns:43% 1fr;border:1px solid #806945;border-radius:16px;overflow:hidden;background:linear-gradient(128deg,#272739,#171823);box-shadow:0 18px 60px #0005}
+.ready-art{position:relative;display:grid;align-items:center;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 50% 48%,#7797aa55,#080f23aa 70%),linear-gradient(#11192b80,#121324d9),url(./assets/stage1.webp) center/cover}
+.ready-art:before{content:"";position:absolute;inset:10% 9% 13%;border:1px solid #ffda9955;border-radius:50% 50% 16px 16px / 44% 44% 16px 16px;box-shadow:0 0 0 6px #efc8870c,0 0 80px #70dcff26 inset}
+#ready-body{cursor:default;aspect-ratio:880/920;width:100%;max-height:520px;object-fit:contain;position:relative;z-index:1;background:none;border:none;filter:drop-shadow(0 8px 7px #0007)}
+.ready-plinth{position:absolute;bottom:12%;left:15%;width:70%;height:8%;border-radius:50%;background:radial-gradient(#89e1ff35,#6bc0f311);border:1px solid #f0db9ba6;box-shadow:0 0 0 6px #9defff11,0 0 26px #82edff4d}
+#ready-stage,#ready-place{position:absolute;left:0;width:100%;text-align:center}
+#ready-stage{top:4%;color:#ffdf9e;font-weight:700;letter-spacing:.08em}
+#ready-place{bottom:3.5%;font-size:.92rem;color:#ebdfca}
+.ready-info{padding:clamp(18px,2.5vw,36px);border-left:1px solid #dfc89a40}
+#ready-title{color:#edca8b;letter-spacing:.16em}
+#ready-switch{font-size:.85rem;padding:.3em .8em}
+.ready-name{margin:10px 0}.ready-name h2{font-size:clamp(24px,2.3vw,36px);margin:0}
+#ready-coins{color:#ffda85;font-variant-numeric:tabular-nums}
+.ready-meters,#ready-gear{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.ready-meters label{display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px;font-size:.88rem}
+.ready-meters progress{width:100%;height:12px;accent-color:#74d7ae}
+#ready-mp{accent-color:#76bcff}
+#ready-stats{display:flex;justify-content:space-around;text-align:center;border-block:1px solid #e4cead30;padding:12px 0;margin:10px 0 16px}
+#ready-stats dt,#ready-gear small{color:#c6bfd1;font-size:.82rem}
+#ready-stats dd{margin:2px 0 0;font-size:1.12rem;font-weight:650}
+#ready-gear>div{display:flex;align-items:center;gap:10px;min-height:64px;background:#0d111d80;padding:9px;border-radius:8px;font-size:.93rem}
+#ready-gear img,#ready-gear .relic-icon{width:46px;height:46px;object-fit:contain;flex:none}
+#ready-gear small{display:block}
+#ready-magic{font-size:.9rem;padding:13px 0;color:#d0dcee;line-height:1.7}
+.ready-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+#ready button:not(.primary){background:#ffffff08;color:#f3eadd;border-color:#ded6fe40}
+#ready button:hover{filter:brightness(1.2);border-color:#ffe0a0}
+.ready-shop-title{color:var(--gold);font-size:.9rem}
+#ready-shop button,#lobby-buy{color:#ffe1a4;background:#34293a;border-color:#99744a}
+#ready-shop button:hover,#lobby-buy:enabled:hover{background:#533d39}
+.ready-actions.ready-storage{grid-template-columns:repeat(3,1fr)}
+.ready-actions button{padding:9px 2px;font-size:.92rem}
+#ready-status{font-size:.85rem;color:#c9c6d4;margin:13px 0 8px}
+#ready-enter{width:100%;padding:13px;font-size:1.06rem;background:linear-gradient(100deg,#e2b36a,#ffe3a6)}
+@media(max-width:780px){
+ #ready{grid-template-columns:1fr}.ready-art{height:330px}
+ #ready-body{height:280px}.ready-info{padding:16px}
+ .ready-art:before{inset:10% 20% 13%}.ready-plinth{left:25%;width:50%}
+ .preparing .hero-banner{flex-wrap:wrap;gap:8px}.preparing .hero-banner h1{font-size:1.1rem}
+ .ready-actions{grid-template-columns:repeat(2,1fr)}
+ #ready-gear{gap:6px}#ready-gear>div{gap:4px;font-size:.8rem}#ready-gear img,#ready-gear .relic-icon{width:32px;height:32px}
+}
+#rift{position:fixed;inset:0;z-index:2000;overflow:hidden;background:#050818;color:#fff;outline:0}
+#rift canvas{width:100%;height:100%;border:0;cursor:default}
+#rift div{position:absolute;bottom:8%;width:100%;text-align:center;font-weight:700;font-size:clamp(19px,2.2vw,36px);letter-spacing:.13em;text-shadow:0 2px 9px #000,0 0 21px #9feaff}
+#rift button{position:absolute;top:22px;right:22px;border-color:#d8ecff88;background:#070b22a8;font-size:14px}
+#ready-magic{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+#ready-magic div{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px}
+#ready-magic small{color:#9dcaec;font-size:.8rem}
+
+.prebuy{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px;margin:8px 0;border:1px solid #a68555;border-radius:8px;background:#151421}
+.prebuy select{flex:1;min-width:160px;max-width:100%;padding:8px;border:1px solid #806945;border-radius:5px;color:#fff2cd;background:#282130;font:inherit;font-size:.9rem}
+.prebuy strong{color:var(--gold)}
+.prebuy small{flex-basis:100%;color:#e3d5bb}
+.prebuy button{padding:9px 14px}

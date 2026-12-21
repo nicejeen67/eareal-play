@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>어리얼의 틈 | 1~10단계 캠페인</title>
+<script>
+if (location.protocol === 'file:') {
+  const site = new URL('https://nicejeen67.github.io/eareal-play/');
+  const query = new URLSearchParams(location.search);
+  if (query.get('signup') === '1' || location.hash === '#signup') site.search = '?signup=1';
+  else if (query.get('login') === '1') site.search = '?login=1';
+  location.replace(site.href);
+}
+</script>
+<link rel="stylesheet" href="./style.css?v=login-3">
+<link rel="stylesheet" href="./evolution.css">
+<link rel="stylesheet" href="./battle.css?v=chat3">
+<link rel="stylesheet" href="./ready.css?v=prebuy-2">
+<script type="module" src="./game.js?v=chat6"></script>
+</head>
+<body>
+<main>
+<header class="hero-banner">
+ <div><p class="muted">The Rift of Eareal</p><h1>어리얼의 틈</h1><p>1~10단계 캠페인</p></div>
+ <div id="account-actions" class="flex" hidden><a class="action-link" href="./?signup=1#signup">다른 계정 회원가입</a><button type="button" id="logout">로그아웃</button></div>
+</header>
+<section id="auth" class="card">
+ <nav class="auth-nav"><a href="./?login=1" id="show-login" class="primary">로그인</a> <a href="./?signup=1#signup" id="show-signup">회원가입</a></nav>
+ <form id="login"><h2>전장 입장</h2>
+   <label>아이디 <input name="id" required autocomplete="username"></label>
+   <label>비밀번호 <input name="password" required type="password" autocomplete="current-password"></label>
+   <label class="password-toggle"><input type="checkbox" id="show-login-password"> 비밀번호 보기</label>
+   <button class="primary" type="submit">로그인</button>
+ </form>
+ <form id="signup" hidden><h2>회원가입</h2>
+   <div class="fields">
+    <label>아이디 <input name="id" required minlength="3" maxlength="24" pattern="[a-z0-9_]{3,24}" title="영문 소문자·숫자·밑줄 3~24자" autocomplete="username"></label>
+    <label>비밀번호 <input name="password" type="password" minlength="8" maxlength="72" required autocomplete="new-password"></label>
+    <label>비밀번호 확인 <input name="confirmation" type="password" minlength="8" maxlength="72" required autocomplete="new-password"></label>
+    <label class="signup-row">출생연도 <input name="birth" type="number" required min="1900" placeholder="1990"></label>
+    <label class="signup-row">휴대전화 <input name="phone" type="tel" required maxlength="13" placeholder="010-0000-0000"></label>
+    <label class="signup-row">이메일 <input name="email" type="email" required maxlength="160" placeholder="sample@example.com"></label>
+   </div>
+   <fieldset><legend>주소</legend><div class="fields">
+    <label>시·도 <input name="region" required placeholder="서울특별시"></label>
+    <label>시·군·구 <input name="district" placeholder="강북구"></label>
+    <label>읍·면·행정동 <input name="town" required placeholder="미아동"></label>
+   </div><small>상세 주소 없이 행정동까지만 적습니다. 세종특별자치시는 시·군·구를 비울 수 있습니다.</small></fieldset>
+   <fieldset><legend>플레이어 선택 · 1단계</legend><div class="roles" id="signup-roles"></div><div id="signup-detail" class="muted" aria-live="polite"></div><section id="signup-evolution" class="evolution-gallery" hidden></section></fieldset>
+   <button class="primary" type="submit">가입하고 게임 시작</button>
+ </form>
+ <p class="muted">테스트 중에는 예시 개인정보를 사용하세요.</p>
+ <p id="auth-status" class="notice" role="status"></p>
+</section>
+<section id="password-panel" class="card" hidden>
+ <h2>새 비밀번호 설정</h2>
+ <form id="password-form">
+  <label id="current-label">현재 비밀번호 <input name="current" type="password" autocomplete="current-password"></label>
+  <label>새 비밀번호 <input name="password" type="password" minlength="8" maxlength="72" required autocomplete="new-password"></label>
+  <label>새 비밀번호 확인 <input name="confirmation" type="password" minlength="8" maxlength="72" required autocomplete="new-password"></label>
+  <button class="primary" type="submit">저장</button> <button type="button" id="cancel-password">취소</button>
+ </form>
+ <p id="password-status" class="notice" role="status"></p>
+</section>
+<section id="lobby" class="card" hidden>
+ <div class="flex"><h2 id="lobby-title">플레이어 선택</h2><button type="button" id="show-password">비밀번호 변경</button></div>
+ <div id="players" class="roles"></div><div id="test-travel" class="prebuy" hidden>
+  <strong>테스트 전장</strong><select id="test-stage" aria-label="테스트 단계"></select>
+  <button id="test-apply" type="button">단계 적용</button>
+  <button id="test-boss" class="primary" type="button">대장방 바로 입장</button>
+  <small>1~10단계 자유 선택 · 모든 등급 구매 가능</small>
+ </div>
+ <div id="lobby-weapons" hidden></div><div id="lobby-detail" class="muted" role="status"></div>
+ <button type="button" id="start-stage" class="primary" disabled>출전 준비</button>
+ <button type="button" id="lobby-buy" disabled>전장 매장 바로가기</button>
+ <details id="add-panel"><summary>플레이어 추가</summary><form id="add-player"><fieldset>
+ <legend>플레이어 선택 · 1단계</legend><div class="roles" id="add-roles"></div><div class="muted" id="add-detail" aria-live="polite"></div></fieldset>
+ <button type="submit">추가</button></form></details>
+ <p id="lobby-status" class="notice" role="status"></p>
+</section>
+<section id="ready" hidden aria-labelledby="ready-title">
+ <div class="ready-art">
+  <div id="ready-stage"></div>
+  <canvas width="880" height="920" id="ready-body" role="img" aria-label="장비를 착용한 캐릭터 전신"></canvas>
+  <div class="ready-plinth"></div>
+  <div id="ready-place"></div>
+ </div>
+ <div class="ready-info">
+  <div class="flex"><strong id="ready-title">출전 준비</strong><button id="ready-switch">캐릭터 선택</button></div>
+  <div class="flex ready-name"><h2 id="ready-name"></h2><strong id="ready-coins"></strong></div>
+  <div class="ready-meters">
+   <label>체력 <span id="ready-health"></span><progress id="ready-hp"></progress></label>
+   <label>마나 <span id="ready-mana"></span><progress id="ready-mp"></progress></label>
+  </div>
+  <dl id="ready-stats"></dl>
+  <div id="ready-gear"></div>
+  <div id="ready-weapons"></div>
+  <div id="ready-magic"></div>
+  <strong class="ready-shop-title">전장 매장 · 출전 전 구매</strong>
+  <div class="ready-actions" id="ready-shop">
+   <button id="ready-buy" data-type="무기">무기</button><button data-type="방어">방어용품</button>
+   <button data-type="음식">음식</button><button data-type="마법">마법약</button>
+  </div>
+  <div class="ready-actions ready-storage">
+   <button id="ready-sell">물품 판매</button>
+   <button id="ready-bag">보관함</button><button id="ready-armory">개인 무기고</button>
+  </div>
+  <p id="ready-status" role="status"></p>
+  <button id="ready-enter" class="primary">전장 입장</button>
+ </div>
+</section>
+<section id="battle" hidden>
+ <canvas id="field" width="1120" height="630" aria-label="전투와 전장 지도"></canvas>
+ <div class="glass vitals">
+  <button type="button" id="portrait" title="보관함과 상태 (I)" aria-label="보관함과 상태"><img alt=""></button>
+  <div class="stats">
+   <div><strong id="hero-name"></strong><span><label for="hp">체력</label> <span id="hp-number"></span></span></div>
+   <progress id="hp" max="100" value="100"></progress>
+   <div class="mana" title="스킬 사용 시 소모되고 시간이 지나면 회복됩니다"><span>MP</span><progress id="mp" aria-label="마나"></progress><span id="mp-number"></span></div>
+   <div class="defense" title="기본 방어력과 장착 방어구로 줄어드는 피해 비율"><span>방어력</span><progress id="defense-bar" aria-label="방어력" max="100"></progress><span id="battle-defense"></span></div>
+   <div class="magic" title="마법 피해량, 회복량과 보호막에 영향을 주는 마력 · 막대는 10단계 다섯 캐릭터 중 최고 마력 기준"><span>마력</span><progress id="magic-bar" aria-label="마력"></progress><span id="battle-magic"></span></div>
+   <div id="weapon-condition" hidden><span>내구도</span><progress id="weapon-durability" aria-label="장착 무기 내구도"></progress><span id="durability-number"></span></div>
+   <div><span id="battle-experience"></span><strong id="coin-count"></strong></div>
+  </div>
+  <span id="guard-count"></span>
+ </div>
+ <div class="zone">
+  <div class="glass"><strong id="stage-name"></strong><span id="battle-progress"></span><progress id="kill-meter" aria-label="처치 진행도" value="0" max="100"></progress></div>
+  <button id="previous-stage" hidden></button> <button id="boss-entry" hidden></button> <button id="next-stage" hidden></button>
+  <div id="boss-unlocked" class="glass" role="status" hidden><strong id="boss-clear"></strong><span id="boss-place"></span></div>
+  <p id="stage-travel-status" class="glass" role="status" hidden></p>
+ </div>
+ <div class="glass radar">
+  <canvas id="mini-map" width="352" height="268" aria-label="구역 미니맵"></canvas>
+  <button id="travel-map" title="전장 지도 (M)">지도</button>
+  <button id="find-enemy"></button>
+ </div>
+ <aside id="chat" aria-label="전장 채팅">
+  <button id="chat-open" hidden>채팅</button>
+  <div id="chat-body">
+   <div class="chat-head">
+    <button id="chat-all" aria-pressed="true">전체</button>
+    <button id="chat-alliance" aria-pressed="false">동맹</button>
+    <button id="chat-close" aria-label="채팅 접기">−</button>
+   </div>
+   <div id="chat-log" role="log" aria-label="채팅 내역"></div>
+   <p id="chat-status" role="status"></p>
+   <button id="chat-join" hidden>동맹 참여하기 H</button>
+   <div id="chat-emotes" role="group" aria-label="이모티콘 선택" hidden></div>
+   <form id="chat-form">
+    <input id="chat-input" maxlength="160" autocomplete="off" aria-label="채팅 메시지">
+    <button type="button" id="chat-picker" title="이모티콘" aria-label="이모티콘" aria-expanded="false" aria-controls="chat-emotes"></button>
+    <button id="chat-send">전송</button>
+   </form>
+  </div>
+ </aside>
+ <div class="glass utilities">
+  <button id="ally-open" hidden>동맹 H</button>
+  <button id="fullscreen"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg><span>전체화면</span></button>
+  <button id="guide"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>메뉴</button>
+ </div>
+ <div id="boss-prize" class="glass" role="status" hidden></div>
+ <div class="glass gear"><strong id="combo-step"></strong><span id="battle-wear"></span></div>
+ <div class="commands">
+  <button id="retry" class="primary" hidden>전장 다시 시작</button>
+  <p id="battle-status" class="glass" role="status"></p>
+  <div id="quick-bag" role="group" aria-label="숫자키로 음식과 마법시약 사용"></div>
+  <div class="glass dock">
+   <button id="attack"><svg viewBox="0 0 24 24"><path d="M7 14 17 3l4-1-1 5L10 17M4 12l8 8m-5-4-5 5m0-2 3 3"/></svg>공격<kbd>Space</kbd></button>
+   <button id="skill"><svg viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg><span>무기 공격</span><kbd>E</kbd></button>
+   <button id="spell"><svg viewBox="0 0 24 24"><path d="M12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9Z"/></svg><span>마법</span><kbd>Q</kbd></button>
+   <button id="special"><svg viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7Z M7 14l5-7 5 7-5 3Z"/></svg><span>주특기</span><kbd>R</kbd></button>
+   <button id="moon-orbit" hidden title="회전 기술"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M16 8l4 4 3-5M8 12l4-4 4 4-4 4Z"/></svg><span>회전 기술</span><kbd>F</kbd></button>
+   <button id="pickup-coins"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="9" ry="4"/><path d="M3 6v12a9 4 0 0 0 18 0V6M3 12a9 4 0 0 0 18 0"/></svg>코인 줍기<kbd>Z</kbd></button>
+   <button id="bag"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="4"/><path d="M9 5V2h6v3M7 21v-8h10v8M9 9h6"/></svg>보관함<kbd>I</kbd></button>
+   <button id="shop-button"><svg viewBox="0 0 24 24"><path d="M4 11v10h16V11M2 9l3-6h14l3 6q-2 5-5 1-2 4-5 0-3 4-5 0-3 4-5-1ZM9 21v-6h6v6"/></svg>매장<kbd>B</kbd></button>
+   <button id="armory-button" title="숙영지 무기고"><svg viewBox="0 0 24 24"><path d="M12 2 3 5v6q1 7 9 11 8-4 9-11V5zM12 6v11"/></svg>무기고</button>
+  </div>
+ </div>
+</section>
+<dialog id="travel-panel" aria-labelledby="travel-heading">
+ <form class="flex" method="dialog"><h2 id="travel-heading"></h2><button>닫기</button></form>
+ <div id="boss-guide"><img id="boss-face" alt=""><div><strong id="boss-room"></strong><p id="boss-hint"></p></div><button id="boss-route" type="button"></button></div>
+ <div id="field-destinations" class="flex" hidden></div>
+ <div id="travel-view"><canvas id="travel-canvas" width="1672" height="941"></canvas></div>
+ <p>M 지도 열기 / 닫기 · 중앙 광장은 D4입니다.</p>
+</dialog>
+<dialog id="ally-panel">
+ <form class="flex" method="dialog"><h2>동맹과 순간이동</h2><button>닫기</button></form>
+ <p id="ally-summary"></p>
+ <p>같은 서버에서 함께 플레이하는 동료와 같은 코드를 입력하세요. 참여하면 같은 단계와 구역에 있는 동맹 루미에나의 순간이동에 동행할 수 있습니다.</p>
+ <label>동맹 코드 <input id="ally-code" maxlength="32" autocomplete="off" placeholder="함께 정한 코드 4~32자"></label>
+ <button id="ally-join">동행 동의 및 참여</button>
+ <button id="ally-leave">탈퇴</button>
+ <h3>현재 구역 동맹</h3>
+ <div id="ally-list"></div>
+ <p id="ally-status" role="status"></p>
+ <button id="ally-refresh">새로고침</button>
+ <button id="ally-choose" class="primary">선택 후 목적지 지정</button>
+</dialog>
+<dialog id="guide-panel" class="glass">
+ <div class="flex"><h2>메뉴</h2><form method="dialog"><button>닫기</button></form></div>
+ <label for="effect-volume">효과음 음량 <output id="effect-value"></output></label>
+ <input id="effect-volume" type="range" min="0" max="100" step="5" value="45">
+ <label for="music-volume">배경음악 · 심연의 행군 <output id="music-value"></output></label>
+ <input id="music-volume" type="range" min="0" max="100" step="5" value="30">
+ <label for="hud-transparency">패널 배경 투명도 <output id="hud-value"></output></label>
+ <input id="hud-transparency" type="range" min="10" max="90" step="5" value="60">
+ <button id="back-lobby">저장 후 플레이어 선택</button>
+ <p id="exit-status" role="status"></p>
+</dialog>
+
+<dialog id="portal-panel">
+ <div class="flex"><h2>2단계 포털 홀</h2><form method="dialog"><button>돌아가기</button></form></div>
+ <div class="fields">
+  <figure><img src="./assets/portal-mentor.png" alt="흰수염의 선배 전사" height="190"><figcaption>흰수염의 선배 전사</figcaption></figure>
+  <figure><img id="portal-outfit" alt="2단계 의상" height="190"><figcaption>2단계 의상</figcaption></figure>
+ </div>
+ <p>“새 전장에 어울리는 옷을 준비해 뒀다. 들고 온 무기와 갑옷은 개인 무기고에 맡겨 두마.”</p>
+ <button type="button" class="primary" id="portal-enter">의상을 받고 2단계로 이동</button>
+ <p id="portal-status" class="notice" role="status"></p>
+</dialog>
+<dialog id="inventory-panel">
+ <form class="flex" method="dialog"><h2>전투 보관함</h2><small>음식 · 마법시약 전용　1~9, 0 키로 사용</small><button>닫기</button></form>
+ <p id="inventory-summary" class="muted"></p>
+ <div class="meter-line"><span>체력</span><progress id="inventory-hp" max="100"></progress></div>
+ <div class="meter-line"><span>피해 감소 지속</span><progress id="inventory-shield" max="100"></progress></div>
+ <p id="inventory-status" class="notice" role="status"></p>
+ <div id="inventory-slots" class="slots"></div>
+</dialog>
+<dialog id="sale-panel" aria-labelledby="sale-title">
+ <h2 id="sale-title">물품 판매</h2>
+ <div id="sale-item"></div>
+ <form id="sale-form">
+  <label>판매 수량 <input id="sale-quantity" type="number" min="1" max="10" required value="1"></label>
+  <p id="sale-total" aria-live="polite"></p>
+  <p id="sale-warning" role="status"></p>
+  <div class="flex"><button id="sale-cancel" type="button">취소</button><button type="submit" id="sale-confirm">판매 확정</button></div>
+ </form>
+</dialog>
+<dialog id="shop-panel">
+ <div class="shop-header">
+  <form class="flex" method="dialog"><h2><small>달빛 상단</small>전장 매장</h2><button>닫기</button></form>
+  <p id="shop-coins" class="notice"></p>
+  <label>거래 수량 <input type="number" min="1" max="10" value="1" id="shop-quantity"></label>
+  <nav id="shop-tabs" aria-label="상품 분류">
+   <button data-type="음식">음식</button><button data-type="마법">마법약</button>
+   <button data-type="무기">무기</button><button data-type="방어">방어용품</button>
+   <button data-type="판매">판매</button>
+  </nav>
+  <div id="shop-filter">
+   <select id="weapon-filter" aria-label="무기 종류">
+    <option value="">전체 무기</option><option>칼</option><option>도끼</option><option>지팡이</option><option>활</option><option>월륜</option><option>일반 무기</option>
+   </select>
+   <select id="shop-grade" aria-label="상품 등급">
+    <option value="">전체 등급</option><option value="1">1등급</option><option value="2">2등급</option>
+    <option value="3">3등급</option><option value="4">4등급</option><option value="5">5등급</option>
+   </select>
+   <span id="shop-count"></span>
+  </div>
+  <p id="shop-status" class="notice" role="status"></p>
+ </div>
+ <div id="shop-list">
+  <div id="shop-rows"></div>
+  <div id="shop-sales" hidden>
+   <h3>보관함 아이템 판매</h3>
+   <div id="shop-sell-rows"></div>
+  </div>
+ </div>
+</dialog>
+<dialog id="armory-panel">
+ <form class="flex" method="dialog"><h2><small>별빛 숙영지</small>개인 무기고</h2><button>닫기</button></form>
+ <div class="flex"><strong id="armory-defense"></strong><small>같은 부위는 교체됩니다.</small></div>
+ <div id="loadout"></div>
+ <section id="repairs" aria-label="무기 수리">
+  <div class="repair-head"><strong>무기 수리</strong><span id="repair-balance"></span></div>
+  <div class="repair-head"><small id="repair-rate"></small><button type="button" id="repair-all"></button></div>
+  <div id="repair-list"></div>
+  <p id="repair-status" role="status"></p>
+ </section>
+ <div id="armory-tabs" class="flex">
+  <button type="button" aria-pressed="true">무기 · 방어구</button>
+  <button type="button" aria-pressed="false">음식 · 마법시약</button>
+  <label hidden>이동 수량 <input type="number" min="1" max="30" value="1" required id="armory-quantity"></label>
+ </div>
+ <p id="armory-status" class="notice" role="status"></p>
+ <div id="armory-rows"></div>
+</dialog>
+</main>
+</body></html>

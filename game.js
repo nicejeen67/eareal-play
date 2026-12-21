@@ -1,0 +1,3793 @@
+import {edgeFetch} from './client.js';
+import {weaponSound,swordWind,impactSound,coinSound,travelSound,setMusicActive,riftSound,combatMusic,shatterSound} from './sound.js?v=glass1';
+import {drawStopPotion,throwDuration,burstDuration} from './stop-potion.js';
+import {raiseLight,drawRisingLight} from './rising-light.js';
+import {weaponTexture,weaponIcon} from './weapon-art.js';
+import {chamber,guardian,loadGuardian,guardianTravel,enemyImpact} from './guardians.js?v=stop1';
+import {showRift} from './rift.js?v=rift2';
+import {drawMoonOrbit,spinFlight,spinVisual,drawSpinArc,weaponRow,spinArrow,volleySize,
+    flightSeconds,aimFlyingBow,flyingIdle,kickPose,drawHeld,weaponMotion,poseOffset,attackView,
+    releaseShot,onShotPath,drawRig,drawAxialAttack,drawCombatPose,drawFlight,closeMoonRange} from './combat-motion.js?v=airspin3';
+import {setWingArt} from './limbs.js?v=grip2';
+import {recordStep,loadGaits,drawGait} from './gait.js?v=grip2';
+import {clearFloor} from './footing.js?v=4';
+import {drawTerrain,revealMarket,drawDistrictImage} from './market.js?v=roads2';
+import {createField,sector} from './skyway.js?v=roads2';
+import {drawTower,drawAtmosphere} from './towers.js';
+import {COMBO,KICKS, COIN_RADIUS, CAMP, SHOP, WORLD, ENEMIES, canWalk, canTravel, configureStage, routeTo, nearestRoad, randomEnemyPosition, randomAttackPair, weaponProfile} from './stage.js?v=roads2';
+import {renderEvolution} from './evolution-gallery.js';
+import {DISTRICT_COUNT,DISTRICTS,districtName,districtExits,drawFlatGround} from './districts.js?v=roads2';
+
+import {heroStats,abilities,castRange} from './hero.js?v=seraelBow4';
+const $=id=>document.getElementById(id);
+const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
+const notice=(id,text='')=>{if($(id).textContent!==text)$(id).textContent=text;};
+const catalog=await fetch('./assets/catalog.json?v=glass1').then(response=>response.json());
+const items=catalog.items,roles=catalog.roles,prices=catalog.shop;
+$('magic-bar').max=Math.max(...Object.keys(roles).map(role=>heroStats(role,10).magic));
+const imageCache=new Map();
+const stageOutfits=new Map();
+function image(key){
+    if(!imageCache.has(key)){const img=new Image();img.src='./assets/'+key+'.webp';imageCache.set(key,img);}
+    return imageCache.get(key);
+}
+function outfitSource(role,stage){
+    return './assets/evolution/'+role+'-'+String(stage).padStart(2,'0')+'.webp';
+}
+function prepareOutfit(original){
+    const width=original.naturalWidth,height=original.naturalHeight;
+    const buffer=document.createElement('canvas');
+    buffer.width=width;buffer.height=height;
+    const graphics=buffer.getContext('2d');
+    graphics.drawImage(original,0,0);
+    const pixels=graphics.getImageData(0,0,width,height),data=pixels.data;
+    const edges=[[],[],[]];
+    for(let y=0;y<height;y+=4){
+        for(const x of [1,width-2]){
+            const offset=(y*width+x)*4;
+            edges.forEach((channel,index)=>channel.push(data[offset+index]));
+        }
+    }
+    const background=edges.map(channel=>channel.sort((a,b)=>a-b)[Math.floor(channel.length/2)]);
+    // Remove contiguous patches of studio backdrop, preserving small highlights
+    // on pale fabric. A separate low-chroma tolerance handles floor shadows.
+    const total=width*height,mask=new Uint8Array(total),queue=new Int32Array(total);
+    for(let i=0;i<total;i++){
+        const k=i*4,r=data[k],g=data[k+1],b=data[k+2];
+        const delta=Math.max(Math.abs(r-background[0]),Math.abs(g-background[1]),Math.abs(b-background[2]));
+        const floor=i>=total*.84&&Math.max(r,g,b)-Math.min(r,g,b)<12&&r>121&&r<207;
+        if(delta<=12||floor)mask[i]=1;
+    }
+    for(let i=0;i<total;i++){
+        if(mask[i]!==1)continue;
+        let count=1;
+        queue[0]=i;mask[i]=2;
+        for(let j=0;j<count;j++){
+            const k=queue[j];
+            if(k%width&&mask[k-1]===1){mask[k-1]=2;queue[count++]=k-1;}
+            if((k+1)%width&&mask[k+1]===1){mask[k+1]=2;queue[count++]=k+1;}
+            if(mask[k-width]===1){mask[k-width]=2;queue[count++]=k-width;}
+            if(mask[k+width]===1){mask[k+width]=2;queue[count++]=k+width;}
+        }
+        if(count>=65||i<width)for(let j=0;j<count;j++)data[queue[j]*4+3]=0;
+    }
+    let left=width,top=height,right=-1,bottom=-1;
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+        const offset=(y*width+x)*4;
+        if(data[offset+3]>=128){
+            left=Math.min(left,x);right=Math.max(right,x);
+            top=Math.min(top,y);bottom=Math.max(bottom,y);
+        }
+    }
+    if(right<left||bottom<top)return null;
+    graphics.putImageData(pixels,0,0);
+    const figure=document.createElement('canvas');
+    figure.width=right-left+1;figure.height=bottom-top+1;
+    figure.getContext('2d').drawImage(buffer,left,top,figure.width,figure.height,0,0,figure.width,figure.height);
+    return figure;
+}
+function loadStageOutfit(role,stage){
+    if(stage===1)return Promise.resolve(null);
+    const url=outfitSource(role,stage);
+    if(!stageOutfits.has(url))stageOutfits.set(url,new Promise(resolve=>{
+        const source=new Image();
+        source.onerror=()=>resolve(null);
+        source.onload=()=>{
+            try{resolve(prepareOutfit(source));}
+            catch{resolve(null);}
+        };
+        source.src=url;
+    }));
+    return stageOutfits.get(url);
+}
+
+async function api(path,data){
+    const response=await edgeFetch('/api'+path,data===undefined?{}:{
+        keepalive:['/stage/patrol','/stage/defeat','/stage/coins','/stage/collect'].includes(path),
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)
+    });
+    const value=await response.json();
+    if(!response.ok){
+        const oldBag=me?.inventoryLimit<bagKeys.length&&value.error?.includes('보관함에 빈 공간');
+        const error=new Error(oldBag?bagRestartMessage():value.error??'요청을 처리할 수 없습니다.');
+        error.status=response.status;
+        throw error;
+    }
+    return value;
+}
+let me=null,selected=null,player=null,isBattle=false,game=null,busy=false,loginMode=true;
+const field=$('field'),ctx=field.getContext('2d');
+let viewWidth=field.width,viewHeight=field.height;
+// Scale the world once, keeping movement, hit boxes and HUD in their own units.
+const battleScale=.7;
+let cameraZoom=2.45*battleScale;
+let cameraWidth=viewWidth/cameraZoom,cameraHeight=viewHeight/cameraZoom;
+const heroHeight=24;
+const heroScale=1.15*1.15*.8;
+const enemyHeight=foe=>heroHeight*heroScale*(game?.actorScale??1)*(foe.boss?3:1)*.85;
+const gameSpeed=.7;
+const attackSpeed=1.5;
+const weaponAttackSpeed=attackSpeed*1.5;
+const respawnMs=500;
+const burrowDuration=840;
+function burrowPosition(g,now){
+    const {from,start}=g.burrow;
+    const t=clamp((now-start)/burrowDuration,0,1);
+    const travel=clamp((t-.25)/.5,0,1);
+    const u=travel*travel*(3-2*travel);
+    return {x:from.x+(g.hero.x-from.x)*u,y:from.y+(g.hero.y-from.y)*u,t};
+}
+const gameTime=()=>game?.readyTime??performance.now()*gameSpeed;
+const inputs=new Set();
+import {createChat} from './chat.js?v=6';
+const chat=createChat(api,inputs,openAlliance);
+const effects=[];
+const loot=[];
+const coins=[];
+let camp=CAMP,shop=SHOP,stageEnemies=ENEMIES;
+const enemyRangeScale=.5;
+const enemyRange=kind=>kind.range*game.reachScale*enemyRangeScale;
+let districtMap=null;
+const districtArtwork=new Map();
+let lastSave=0;
+const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+let priorFrame=0;
+
+function resizeBattle(){
+    if(!isBattle||!game||!field.clientWidth||!field.clientHeight)return;
+    const w=field.clientWidth,h=field.clientHeight;
+    // Keep the original 16:9 framing and extend the longer axis.
+    const unit=Math.max(.59,Math.min(w/1120,h/630),w/(WORLD.width*cameraZoom),h/(WORLD.height*cameraZoom));
+    viewWidth=w/unit;viewHeight=h/unit;
+    cameraWidth=viewWidth/cameraZoom;cameraHeight=viewHeight/cameraZoom;
+    followCamera(true);
+}
+addEventListener('resize',resizeBattle);
+$('guide').onclick=()=>{inputs.clear();$('guide-panel').showModal();};
+const transparency=$('hud-transparency');
+function updateGlass(){
+    const percent=transparency.valueAsNumber;
+    document.body.style.setProperty('--shade',String(1-percent/100));
+    $('hud-value').value=percent+'%';
+}
+try{transparency.value=localStorage.getItem('eareal.hudTransparency')??'60';}catch{}
+updateGlass();
+transparency.oninput=updateGlass;
+transparency.onchange=()=>{
+    try{localStorage.setItem('eareal.hudTransparency',transparency.value);}catch{}
+};
+for(const panel of document.querySelectorAll('main dialog')){
+    panel.addEventListener('click',event=>{
+        if(event.target!==panel)return;
+        const rect=panel.getBoundingClientRect();
+        if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)panel.close();
+    });
+}
+let battleFullscreen=false;
+$('fullscreen').hidden=!document.fullscreenEnabled;
+$('fullscreen').onclick=async()=>{
+    try{
+        if(document.fullscreenElement)await document.exitFullscreen();
+        else {
+            await document.documentElement.requestFullscreen();
+            battleFullscreen=true;
+        }
+    }catch{notice('battle-status','전체화면을 사용할 수 없습니다. PC에서는 F11을 눌러 보세요.');}
+};
+document.addEventListener('fullscreenchange',()=>{
+    if(!document.fullscreenElement)battleFullscreen=false;
+    $('fullscreen').querySelector('span').textContent=document.fullscreenElement?'전체화면 종료':'전체화면';
+    resizeBattle();
+});
+function screen(id){
+    setMusicActive(['lobby','ready','battle'].includes(id));
+    for(const key of ['auth','password-panel','lobby','ready','battle'])$(key).hidden=key!==id;
+    $('account-actions').hidden=!me;
+    isBattle=id==='battle';
+    chat.start(isBattle?game:null,player?.id,me?.id);
+    document.body.classList.toggle('playing',isBattle);
+    document.body.classList.toggle('preparing',id==='ready');
+    (isBattle?$('guide-panel'):document.querySelector('.hero-banner')).append($('account-actions'));
+    if(isBattle)resizeBattle();
+    else if(battleFullscreen&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+    inputs.clear();
+    if(!isBattle)closeDialogs();
+}
+function closeDialogs(){
+    for(const id of ['sale-panel','ally-panel','inventory-panel','armory-panel','shop-panel','portal-panel','guide-panel','travel-panel'])if($(id).open)$(id).close();
+}
+function menuOpen(){return ['sale-panel','ally-panel','inventory-panel','armory-panel','shop-panel','portal-panel','guide-panel','travel-panel'].some(id=>$(id).open);}
+function authMode(log){
+    loginMode=log;
+    $('login').hidden=!log;$('signup').hidden=log;
+    $('show-login').classList.toggle('primary',log);
+    $('show-signup').classList.toggle('primary',!log);
+    notice('auth-status');
+}
+const basicTestForm=new Set();
+function testerForm(stage,id=selected){return me?.testTravel===true&&stage===1&&!basicTestForm.has(id);}
+const testStage=$('test-stage');
+testStage.add(new Option('1단계 · 10단계 변신','transformed'));
+for(let n=1;n<=10;n++)testStage.add(new Option(n+'단계',String(n)));
+$('test-apply').onclick=()=>applyTestStage(false);
+$('test-boss').onclick=()=>applyTestStage(true);
+async function applyTestStage(boss){
+    if(busy||!me?.testTravel||!selected)return;
+    const owner=me.players.find(p=>p.id===selected),value=testStage.value;
+    const target=value==='transformed'?1:Number(value);
+    busy=true;
+    try{
+        if(target!==owner.stage){
+            const result=await api('/stage/travel',{player:owner.id,stage:target});
+            if(!me)return;
+            me.players=me.players.map(p=>p.id===owner.id?result.player:p);
+        }
+        if(value==='1')basicTestForm.add(owner.id);
+        else basicTestForm.delete(owner.id);
+        lobby();
+    }catch(e){if(!sessionError(e))notice('lobby-status',e.message);return;}
+    finally{busy=false;}
+    if(boss)await start(false,false,false,true);
+}
+function heroSource(role,stage){return stage===1?'./assets/hero-'+role+'.webp':outfitSource(role,stage);}
+const portraitSources=new Map();
+function setPortrait(target,role,stage){
+    const src=heroSource(role,stage);
+    if(target.dataset.source===src)return;
+    target.dataset.source=src;
+    if(stage!==1){target.src=src;return;}
+    const key='hero-'+role,file=image(key);
+    if(!portraitSources.has(key)){
+        portraitSources.set(key,file.decode().then(()=>clearFloor(key,file).toDataURL()).catch(()=>src));
+    }
+    portraitSources.get(key).then(url=>{if(target.dataset.source===src)target.src=url;});
+}
+function roleImage(role,stage=1){
+    const i=node('img');
+    i.alt=roles[role].name+' '+stage+'단계';
+    if(stage===1)setPortrait(i,role,stage);
+    else{
+        // Tester cards use the same transparent silhouette as the battlefield.
+        const src=outfitSource(role,stage);
+        if(!portraitSources.has(src)){
+            portraitSources.set(src,loadStageOutfit(role,stage).then(figure=>figure?.toDataURL()||src));
+        }
+        portraitSources.get(src).then(url=>{i.src=url;});
+    }
+    return i;
+}
+function roleDetails(id,role){
+    const detail=$(id);detail.replaceChildren();
+    if(!role){detail.append(node('p','플레이어를 눌러 특징을 확인하세요.'));return;}
+    detail.append(node('h3',role.name+' · '+role.title));
+    const entries=[
+        ['전투 특징',role.description],
+        ['주무기',role.weapon],
+        ['성장 후 주특기',role.specialty],
+        ['1단계 기본 공격','모든 플레이어가 동일한 7동작 맨손·발차기 연계를 사용합니다.']
+    ];
+    for(const [heading,value] of entries){
+        const line=node('p');line.append(node('strong',heading+' · '),document.createTextNode(value));detail.append(line);
+    }
+}
+function roleFields(where,detail,used=[]){
+    $(where).replaceChildren();roleDetails(detail);
+    const gallery=where==='signup-roles'?$('signup-evolution'):null;
+    if(gallery)renderEvolution(gallery,'');
+    for(const [id,role] of Object.entries(roles)){
+        const label=node('label');label.className='role';
+        const radio=node('input');radio.type='radio';radio.name='role';radio.value=id;radio.required=true;
+        radio.disabled=used.includes(id);
+        const title=node('small',radio.disabled?'보유 중':role.title);
+        radio.addEventListener('change',()=>{
+            if(!radio.checked)return;
+            roleDetails(detail,role);
+            if(gallery){
+                const stages=Array.from({length:10},(_,index)=>'./assets/evolution/'+id+'-'+String(index+1).padStart(2,'0')+'.webp');
+                renderEvolution(gallery,role.name,stages);
+            }
+        });
+        label.append(roleImage(id),node('strong',role.name),title,radio);$(where).append(label);
+    }
+}
+function lobby(){
+    screen('lobby');
+    notice('lobby-title',me.testTravel?'테스트할 캐릭터 선택':'플레이어 선택');
+    notice('lobby-status','');
+    if(!me.players.some(p=>p.id===selected))selected=me.testTravel?null:me.players[0]?.id;
+    $('players').replaceChildren();
+    for(const p of me.players){
+        const role=roles[p.role];const button=node('button');button.type='button';button.className='role';
+        button.setAttribute('aria-pressed',String(p.id===selected));
+        const transformed=testerForm(p.stage??1,p.id);
+        if(me.testTravel)button.classList.add('outlined-hero');
+        button.append(roleImage(p.role,transformed?10:me.testTravel?p.stage:1),node('strong',role.name),node('small',(p.campaignDone?'10단계 완료':(p.stage??1)+'단계')+' · '+(p.coins??0).toLocaleString('ko-KR')+'코인'));
+        if(transformed)button.append(node('small','10단계 변신'));
+        button.addEventListener('click',()=>{selected=p.id;lobby();});
+        $('players').append(button);
+    }
+    const current=me.players.find(p=>p.id===selected);
+    roleDetails('lobby-detail',current?roles[current.role]:null);
+    $('test-travel').hidden=!me.testTravel||!current;
+    if(current&&me.testTravel)testStage.value=testerForm(current.stage)?'transformed':String(current.stage);
+    preBattleWeapons($('lobby-weapons'),current,me.weaponStock?.[current?.id]);
+    $('start-stage').disabled=$('lobby-buy').disabled=!current;
+    $('start-stage').textContent='출전 준비 · '+(current?.stage??1)+'단계';
+    if(me.testTravel&&!current)$('start-stage').textContent='캐릭터를 선택하세요';
+    $('add-panel').hidden=me.testTravel||me.players.length>=3;$('add-panel').open=false;
+    roleFields('add-roles','add-detail',me.players.map(p=>p.role));
+}
+async function refreshAccount(enterBattle=false,signup=false){
+    me=await api('/me');
+    if(!me.armoryEquipment)return returnToLogin('무기고 업데이트를 적용하려면 운영자에게 서버 업데이트를 요청하세요.');
+    if(me.mustChange){passwordPanel(true);return;}
+    if(me.testTravel&&enterBattle)selected=null;
+    lobby();
+    if(me.testTravel)return;
+    if(enterBattle&&selected&&(signup||me.players.length===1))await start(false,!signup);
+    else if(enterBattle&&!selected)notice('lobby-status','전장에 입장하려면 플레이어를 먼저 추가하세요.');
+}
+function passwordPanel(required){
+    screen('password-panel');
+    $('password-form').reset();
+    $('current-label').hidden=required;
+    $('cancel-password').hidden=required;
+    notice('password-status',required?'임시 비밀번호를 확인했습니다. 새 비밀번호를 정하세요.':'');
+}
+function sessionError(error){
+    if(error.status!==401&&error.status!==403)return false;
+    returnToLogin(error.message);
+    return true;
+}
+function returnToLogin(message){
+    const login=$('login'),account=me?.id??login.elements.namedItem('id').value;
+    me=null;game=null;player=null;selected=null;
+    history.replaceState(null,'','./?login=1');
+    login.reset();
+    login.elements.namedItem('id').value=account;
+    login.elements.namedItem('password').type='password';
+    screen('auth');authMode(true);notice('auth-status',message);
+    login.elements.namedItem(account?'password':'id').focus();
+}
+async function leaveGame(logout){
+    const g=game,playing=isBattle;
+    if(g?.leaving)return;
+    if(g)g.leaving=true;
+    isBattle=false;
+    try{
+        if(g&&!g.returnPortal){
+            await g.patrolPending;
+            for(let i=0;i<100&&(g.fighting||busy);i++)await new Promise(resolve=>setTimeout(resolve,40));
+            if(game!==g)return;
+            if(g.fighting||busy||!await saveProgress(true))throw Error('진행 저장을 확인하지 못했습니다. 다시 시도해 주세요.');
+        }
+        if(logout){
+            await api('/logout',{});
+            returnToLogin('저장 후 로그아웃했습니다. 다시 로그인할 수 있습니다.');
+        }else{
+            await refreshAccount();
+            game=null;player=null;
+            notice('lobby-status','진행 상황을 저장했습니다.');
+        }
+    }catch(e){
+        if(!me||sessionError(e))return;
+        isBattle=playing;
+        notice($('guide-panel').open?'exit-status':playing?'battle-status':g?'ready-status':'lobby-status',e.message);
+    }finally{if(g)g.leaving=false;}
+}
+$('logout').onclick=()=>leaveGame(true);
+$('show-login-password').onchange=event=>{
+    $('login').elements.namedItem('password').type=event.target.checked?'text':'password';
+};
+$('login').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const form=event.target,submit=form.querySelector('button[type="submit"]');
+    if(submit.disabled)return;
+    submit.disabled=true;
+    notice('auth-status','로그인 중입니다.');
+    try{
+        const data=Object.fromEntries(new FormData(form));
+        data.id=data.id.trim().toLowerCase();
+        await api('/login',data);
+        form.reset();form.elements.namedItem('password').type='password';
+        history.replaceState(null,'','./');
+        await refreshAccount(true);
+    }catch(e){notice('auth-status',e.message);}
+    finally{submit.disabled=false;}
+});
+$('signup').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const submit=event.target.querySelector('button[type="submit"]');
+    if(submit.disabled)return;
+    const fields=new FormData(event.target);
+    if(fields.get('password')!==fields.get('confirmation')){
+        notice('auth-status','비밀번호와 비밀번호 확인이 일치하지 않습니다.');
+        event.target.elements.namedItem('confirmation').focus();
+        return;
+    }
+    fields.delete('confirmation');
+    submit.disabled=true;
+    notice('auth-status','가입 신청을 보내는 중입니다.');
+    try{
+        const data=Object.fromEntries(fields);
+        data.birth=Number(data.birth);
+        for(const field of ['phone','email','region','district','town'])data[field]=data[field].trim();
+        const result=await api('/register',data);
+        history.replaceState(null,'',result.signedIn?'./':'./?login=1');
+        event.target.reset();roleFields('signup-roles','signup-detail');authMode(true);
+        if(result.signedIn){
+            await refreshAccount(true,true);
+        }else notice('auth-status',result.message??'가입이 완료되었습니다. 로그인해 주세요.');
+    }catch(e){notice('auth-status',e.message);}
+    finally{submit.disabled=false;}
+});
+$('signup').addEventListener('invalid',event=>{
+    const field=event.target;
+    if(field.name==='role')notice('signup-detail','플레이어를 한 명 선택하세요.');
+    else if(field.name==='id')notice('auth-status','아이디는 영문 소문자·숫자·밑줄 3~24자로 입력하세요.');
+},true);
+$('show-password').onclick=()=>passwordPanel(false);
+$('cancel-password').onclick=()=>lobby();
+$('password-form').addEventListener('submit',async event=>{
+    event.preventDefault();const data=Object.fromEntries(new FormData(event.target));
+    if(data.password!==data.confirmation){notice('password-status','새 비밀번호가 일치하지 않습니다.');return;}
+    try{await api('/password',data);await refreshAccount(me.mustChange);}
+    catch(e){if(!sessionError(e))notice('password-status',e.message);}
+});
+$('add-player').addEventListener('submit',async event=>{
+    event.preventDefault();
+    try{await api('/player/add',Object.fromEntries(new FormData(event.target)));await refreshAccount();}
+    catch(e){if(!sessionError(e))notice('lobby-status',e.message);}
+});
+
+function burrowWait(){return Math.max(0,Math.ceil(((player.relics?.burrowReadyAt??0)-Date.now())/1000));}
+function stepName(){return player.role==='control'?'지하 이동':'순간이동';}
+function stepStatus(){
+    const s=player.step;
+    if(!s)return '게임 서버 재시작 필요';
+    if(player.role==='control')return burrowWait()?'지하 이동 '+burrowWait()+'초 후 사용 가능':'지하 이동 준비';
+    const team=s.capacity===1?' · 동행 '+s.groups+'회':s.capacity?' · 최대 3명 동행':'';
+    return stepName()+' '+s.left+'회'+team;
+}
+function cancelStep(){
+    if(!game?.aimStep)return;
+    game.aimStep=false;game.companions=[];
+    field.style.cursor='';
+    notice('battle-status','이동 선택 취소');
+}
+function aimStep(){
+    const g=game;
+    if(g.aimStep)return cancelStep();
+    if(g.over||busy||g.fighting||g.motion||menuOpen())return;
+    if(player.role!=='control'&&!player.step?.left){
+        notice('battle-status',!player.step?'게임 서버를 다시 시작해 주세요.':
+            g.stage.number===1?'1단계 순간이동 횟수를 모두 사용했습니다.':'이동 횟수를 모두 사용했습니다. 공간 이동 마법약을 사용하세요.');
+        return;
+    }
+    inputs.clear();g.aim=0;g.chain=null;g.target=null;g.path=[];g.aimStep=true;
+    field.style.cursor='crosshair';
+    notice('battle-status',stepStatus()+' · 원 안의 바닥 클릭 · Esc 취소'+(g.companions.length?' · 동행 '+g.companions.length+'명':''));
+}
+function burrowAttack(manual){
+    const g=game;
+    if(!g||g.stepping||g.burrow||g.over||menuOpen())return;
+    if(burrowWait())return notice('battle-status',stepStatus());
+    if(manual)return aimStep();
+    if(g.motion||g.fighting||busy){
+        g.pendingBurrow={area:g.area,until:performance.now()+3000};
+        notice('battle-status','현재 동작이 끝나면 지하 기습을 사용합니다. Esc 취소');
+        return;
+    }
+    g.pendingBurrow=null;
+    if(g.aimStep)cancelStep();
+    const h=g.hero;
+    const targets=livingEnemies().sort((a,b)=>distance(h,b)-distance(h,a));
+    for(const foe of targets){
+        // Look around the target for a walkable exit with a clear attack path.
+        const toward=Math.atan2(h.y-foe.y,h.x-foe.x);
+        for(const radius of [Math.min(24,19*g.scale),16,12,8]){
+            for(const offset of [0,1,-1,2,-2,3,-3,4]){
+                const angle=toward+offset*Math.PI/4;
+                const point={x:foe.x+radius*Math.cos(angle),y:foe.y+radius*Math.sin(angle)};
+                const gap=distance(h,point);
+                if(gap<4||!canWalk(point.x,point.y)||!canTravel(point,foe))continue;
+                if(g.district.gates.some(gate=>distance(gate,point)<40))continue;
+                return executeStep(point,foe);
+            }
+        }
+    }
+    notice('battle-status','현재 구역에 기습할 적이 없습니다. 적이 나타나면 R을 누르세요.');
+}
+function arrive(g,result,ally=false){
+    const from={...g.hero},point=scalePoint(result,g.scale);
+    g.revision=result.revision;
+    g.target=null;g.path=[];g.aim=0;g.chain=null;g.entryGate=null;
+    g.aimStep=false;g.companions=[];field.style.cursor='';inputs.clear();
+    Object.assign(g.hero,point,{walking:false});
+    if(ally||player.role==='support')raiseLight(g.hero);
+    const underground=!ally&&player.role==='control';
+    const color=underground?'#deb1ff':'#83ffcd';
+    g.burrow=underground?{from,start:gameTime()}:null;
+    if(!underground){
+        lineEffect(from,g.hero,color,420);
+        hitEffect(from,from,color);hitEffect(g.hero,g.hero,color);
+        followCamera(true);
+    }
+    if(ally)notice('battle-status','동맹 루미에나와 함께 순간이동했습니다.');
+}
+async function executeStep(point,ambushTarget=null){
+    const g=game;
+    if(busy||g.stepping||(!g.aimStep&&!ambushTarget)||g.motion||g.over)return;
+    const dest=storagePoint(point,g.scale);
+    const gap=distance(point,g.hero)/g.scale;
+    if(gap<1||(!ambushTarget&&gap>player.step.radius)||!canWalk(point.x,point.y)||g.district.gates.some(gate=>distance(gate,point)<40)){
+        notice('battle-status','원 안에서 타워 입구를 제외한 이동 가능한 바닥을 클릭하세요.');return;
+    }
+    busy=true;g.stepping=true;
+    if(ambushTarget){
+        inputs.clear();g.aim=0;g.chain=null;g.target=null;g.path=[];
+        notice('battle-status','지하 기습 · '+ambushTarget.name+' 추적 중');
+    }
+    try{
+        const revision=g.revision;
+        const saved=await saveProgress(true);
+        if(game!==g||revision!==g.revision)return;
+        if(!saved)throw Error('위치 저장 후 다시 시도하세요.');
+        const ambush=ambushTarget?.patrol?storagePoint(ambushTarget,g.scale):ambushTarget?'campaign':undefined;
+        const result=await api('/stage/step',{player:player.id,run:g.run,revision,area:g.area,
+            ...dest,ambush,alliance:g.alliance,companions:g.companions});
+        if(game!==g)return;
+        const companions=g.companions,count=companions.length;
+        setPlayer(result.player);
+        arrive(g,result);g.ignoreTapUntil=performance.now()+350;
+        for(const peer of g.nearby??[])if(companions.includes(peer.id))raiseLight(peer);
+        if(g.burrow){
+            g.burrow.target=ambushTarget;
+            if(ambushTarget)g.face=ambushTarget.x<g.hero.x?-1:1;
+        }
+        if(player.role==='support')heal(g.stats.hp*.3,gameTime());
+        notice('battle-status',g.burrow?(ambushTarget?'지하 이동 중 · '+ambushTarget.name:stepStatus()):stepStatus()+' 남음'+(count?' · '+count+'명 동행 완료':''));
+        await saveProgress(true);
+    }catch(e){
+        if(!sessionError(e)){
+            cancelStep();g.companions=[];notice('battle-status',e.message);
+        }
+    }finally{busy=false;g.stepping=false;}
+}
+function showAllies(){
+    const g=game,box=$('ally-list'),s=player.step;
+    const choose=player.role==='support'&&s?.groups>0&&s?.left>0;
+    notice('ally-summary',areaName(g.area)+' · '+(g.alliance?'동맹 참여 중':'동맹 없음')+(player.role==='support'?' · '+stepStatus():''));
+    box.replaceChildren();
+    for(const ally of g.allies){
+        const label=node('label'),check=node('input');
+        check.type='checkbox';check.value=ally.id;check.disabled=!choose;
+        check.checked=choose&&g.companions.includes(ally.id);
+        label.append(check,document.createTextNode(' '+roles[ally.role].name+' #'+ally.id));box.append(label);
+    }
+    if(!g.allies.length)box.append(node('p','현재 구역에 동맹이 없습니다. 참여 후 새로고침하세요.'));
+    $('ally-choose').hidden=!choose;
+    $('ally-leave').hidden=!g.alliance;
+}
+function openAlliance(){
+    if(!game||game.over||busy||menuOpen()||game.motion||game.fighting)return;
+    if(game.stage.number<5){notice('battle-status','동맹 동행은 5단계부터 가능합니다.');return;}
+    cancelStep();inputs.clear();notice('ally-status');$('ally-code').value=game.alliance;
+    showAllies();$('ally-panel').showModal();
+}
+async function syncAlliance(code){
+    if(code&&(code.length<4||code.length>32)){notice('ally-status','동맹 코드는 4~32자로 입력하세요.');return;}
+    if(code!==game.alliance){game.companions=[];game.allies=[];}
+    game.alliance=code;
+    chat.refreshAlliance();
+    if(!await saveProgress(true)){notice('ally-status','잠시 후 새로고침하세요.');return;}
+    showAllies();notice('ally-status',code?'동맹 목록을 갱신했습니다.':'동맹에서 나왔습니다.');
+}
+$('ally-join').onclick=()=>{
+    const code=$('ally-code').value.trim();
+    if(!code)return notice('ally-status','동맹 코드를 입력하세요.');
+    syncAlliance(code);
+};
+$('ally-refresh').onclick=()=>syncAlliance(game.alliance);
+$('ally-leave').onclick=()=>{$('ally-code').value='';syncAlliance('');};
+$('ally-choose').onclick=()=>{
+    const ids=[...$('ally-list').querySelectorAll('input:checked')].map(e=>Number(e.value));
+    if(ids.length>player.step.capacity)return notice('ally-status','한 번에 최대 '+player.step.capacity+'명까지 선택하세요.');
+    game.companions=ids;$('ally-panel').close();aimStep();
+};
+$('ally-open').onclick=openAlliance;
+function updateAbilityTitles(){
+    const s=game.stats;
+    for(const [slot,a] of Object.entries(abilities)){
+        const text=slot==='special'&&player.role==='control'?'R 지하 기습 · Shift+R 출구 선택 · 공통 대기시간 10초':
+            slot==='special'&&player.role==='support'?'R · '+s.r:`${a.key} ${s[slot]} · MP ${a.cost} · ${a.seconds}초마다 — ${s[a.info]}`;
+        $(slot).title=text;
+    }
+}
+function abilityHud(now){
+    const g=game,orbit=$('moon-orbit');
+    const spin=spinName();
+    orbit.hidden=!spin;
+    if(!orbit.hidden){
+        const left=Math.ceil((g.spinUntil-now)/(1000*gameSpeed));
+        orbit.disabled=left>0||g.over||g.fighting||g.stepping||!!g.burrow||!!g.motion;
+        orbit.title=spin;
+        orbit.querySelector('span').textContent=left>0?left+'초':spin==='공중 3회전 발차기'?'회전 발차기':spin;
+    }
+    $('mp').max=g.stats.mp;$('mp').value=g.mp;
+    notice('mp-number',Math.floor(g.mp)+' / '+g.stats.mp);
+    const defense=totalDefense(g.stats.defense);
+    $('defense-bar').value=defense;
+    $('magic-bar').value=g.stats.magic;
+    notice('battle-defense',defense+'%');
+    notice('battle-magic',String(g.stats.magic));
+    for(const [slot,a] of Object.entries(abilities)){
+        if(slot==='special'&&player.role==='control'){
+            const wait=burrowWait();
+            $('special').disabled=g.over||g.stepping||!!g.burrow||wait>0;
+            $('special').querySelector('span').textContent=wait?'지하 기습 '+wait+'초':'지하 기습';
+            continue;
+        }
+        if(slot==='special'&&player.role==='support'){
+            $('special').disabled=g.over||g.fighting||!player.step?.left;
+            $('special').querySelector('span').textContent='순간이동 '+(player.step?.left??0);
+            continue;
+        }
+        const button=$(slot),remaining=(g[slot+'Until']-now)/(1000*gameSpeed);
+        button.disabled=g.over||remaining>0||g.mp<a.cost||g.fighting;
+        const label=remaining>0?(Math.ceil(remaining*10)/10).toFixed(1)+'초':g.mp<a.cost?'MP '+a.cost:g.stats[slot];
+        const span=button.querySelector('span');
+        if(span.textContent!==label)span.textContent=label;
+    }
+}
+function cast(slot,manual=false){
+    if(slot==='special'&&player?.role==='control')return burrowAttack(manual);
+    if(slot==='special'&&player?.role==='support')return aimStep();
+    const g=game,now=gameTime(),a=abilities[slot];
+    if(!g||g.aimStep||g.over||g.fighting||busy||menuOpen()||now<g[slot+'Until'])return;
+    updateResources(g,now);
+    if(g.motion){notice('battle-status','공격 동작이 끝나면 사용할 수 있습니다.');return;}
+    if(g.mp<a.cost){notice('battle-status','마나가 부족합니다. MP '+a.cost+' 필요');return;}
+    const role=player.role,s=g.stats,h=g.hero,range=castRange(role,slot)*g.reachScale;
+    const special=slot==='special',wingFlight=special&&hasWings();
+    let foe;
+    if(range){
+        const candidates=livingEnemies().filter(e=>distance(h,e)<=range&&canTravel(h,e));
+        foe=candidates.includes(g.enemy)?g.enemy:candidates.sort((a,b)=>distance(h,a)-distance(h,b))[0];
+        if(!foe&&!wingFlight){notice('battle-status','사거리 안에 적이 없습니다. 적에게 더 가까이 이동하세요.');return;}
+        if(foe){
+            selectEnemy(foe);
+            g.face=foe.x<h.x?-1:1;
+        }
+    }else if(role==='support'&&!special&&g.hp>=s.hp&&now>=g.slowUntil&&now>=g.burnUntil){
+        notice('battle-status','현재 회복하거나 해제할 상태가 없습니다.');return;
+    }
+    g.mp-=a.cost;g[slot+'Until']=now+a.seconds*1000*gameSpeed;
+    g.aim=0;g.chain=null;g.target=null;g.path=[];
+    notice('battle-status',s[slot]+' · '+s[a.info]);
+    if(wingFlight){
+        startFlight(flightSeconds(10));
+        if(!foe)return;
+    }
+    if(role==='support'){
+        g.burnUntil=g.slowUntil=0;
+        heal(s.magic,now);
+        raiseLight(h);
+        hitEffect(h,h,s.color);
+    }else if(!special&&role==='defense'){
+        grantShield(s.magic,now+6000*gameSpeed);
+        raiseLight(h);
+        hitEffect(h,h,s.color);
+    }else if(!special){
+        lineEffect(h,foe,s.color);
+        if(now<g.twinUntil)lineEffect({...h,y:h.y-10},{...foe,y:foe.y-10},'#85faff',410);
+        if(role==='assault')foe.slow=now+2000*gameSpeed;
+        if(role==='control'){foe.stun=now+1500*gameSpeed;foe.motion=null;}
+        strikeTarget(foe,Math.round(s.magic*(role==='rapid'?1.6:1.2)));
+        if(foe.hp<=0)defeat(foe);
+    }else if(role==='rapid'&&!wingFlight){
+        const bow=items[player.equipped]?.atlasRow===3?items[player.equipped]:items.relic_bow_1;
+        const height=(heroHeight+1)*heroScale*g.actorScale;
+        const pose=weaponMotion(g,player.equipped,bow,foe,now,0,false,false,false,height,enemyHeight(foe),role);
+        const interval=500*gameSpeed;
+        pose.move.length=interval;
+        pose.move.impact=.94;
+        g.motion={special:true,burst:true,enemy:foe,pose,face:g.face,range,start:now,interval,
+            shots:[],hits:seraelHits(s),twin:now<g.twinUntil,move:{name:s.special,length:3*interval}};
+    }else{
+        const gap=distance(h,foe),step=Math.max(0,gap-35)/Math.max(1,gap);
+        const hits={
+            assault:[[.32,s.attack*.7],[.49,s.attack*.8],[.66,s.attack+s.magic*.45]],
+            defense:[[.3,s.attack],[.7,s.magic*2]],
+            rapid:seraelHits(s)
+        }[role];
+        const move={name:s.special,length:role==='rapid'?1200*gameSpeed:720/attackSpeed,impact:.56,lift:role==='rapid'&&g.stage.number>=2?95:0,color:s.color};
+        g.motion={view:attackView(h,foe),face:g.face,special:true,twin:now<g.twinUntil,hits,index:role==='rapid'?6:0,start:now,move,enemy:foe,
+            triple:role==='rapid',lungeX:(foe.x-h.x)*step,lungeY:(foe.y-h.y)*step};
+        lineEffect(h,foe,s.color,520);
+    }
+    hud();
+}
+const seraelKicks=[1,4,7];
+function seraelHits(stats){
+    const total=Math.round(stats.attack*1.9+stats.magic),first=Math.floor(total/3);
+    return seraelKicks.map((index,i)=>[(i+COMBO[index].impact)/3,i===2?total-2*first:first]);
+}
+function settleBurst(m,part){
+    const g=game,h=g.hero;
+    while(m.shots.length<3&&part*3>=m.shots.length+m.pose.release){
+        const candidates=livingEnemies().filter(e=>distance(h,e)<=m.range&&canTravel(h,e));
+        const target=candidates.includes(m.enemy)?m.enemy:candidates.sort((a,b)=>distance(h,a)-distance(h,b))[0];
+        if(target)m.enemy=target;
+        const i=m.shots.length,foe=m.enemy;
+        const shot={...m.pose,hit:false,enemy:foe,start:m.start+i*m.interval,view:attackView(h,foe),face:foe.x<h.x?-1:1};
+        if(shot.flying)aimFlyingBow(shot,h,enemyHeight(foe));
+        releaseShot(shot,h,enemyHeight(foe));
+        shot.contact={x:foe.x,y:foe.y-enemyHeight(foe)*.55};
+        shot.damage=target?m.hits[i][1]:0;
+        m.pose=shot;m.face=g.face=shot.face;
+        m.shots.push(shot);
+        weaponSound(shot,player.role);
+        notice('battle-status','활 3연사 · '+(i+1)+' / 3발');
+    }
+    for(const shot of m.shots){
+        if(shot.hit||m.start+part*m.move.length<shot.start+m.interval*shot.move.impact)continue;
+        shot.hit=true;
+        const foe=shot.enemy;
+        if(!shot.damage||foe.hp<=0||!onShotPath(shot,enemyHeight(foe)))continue;
+        strikeTarget(foe,shot.damage,m.twin);
+        hitEffect(shot.origin,foe,shot.move.color);
+        if(foe.hp<=0){selectEnemy(foe);defeat(foe);}
+    }
+    if(part>=1)g.motion=null;
+}
+function settleSpecial(motion,part){
+    if(motion.burst)return settleBurst(motion,part);
+    const {hero,stats}=game;
+    let foe=motion.enemy;
+    if(motion.triple&&motion.hits.length&&!game.fighting){
+        if(foe.hp<=0){
+            const range=castRange('rapid','special')*game.reachScale;
+            const next=livingEnemies().filter(e=>distance(hero,e)<=range&&canTravel(hero,e))
+                .sort((a,b)=>distance(foe,a)-distance(foe,b))[0];
+            if(next)foe=motion.enemy=next;
+        }
+        if(foe.hp>0){
+            selectEnemy(foe);
+            motion.face=game.face=foe.x<hero.x?-1:1;
+            const gap=distance(hero,foe),step=Math.max(0,gap-28)/Math.max(1,gap);
+            motion.lungeX=(foe.x-hero.x)*step;
+            motion.lungeY=(foe.y-hero.y)*step;
+        }
+    }
+    while(motion.hits.length&&part>=motion.hits[0][0]&&game.enemy===foe&&canAttack()){
+        const [at,power]=motion.hits.shift();
+        if(player.role==='defense'){
+            if(at===.3&&!foe.boss){
+                const gap=Math.max(1,distance(hero,foe));
+                walk(foe,48*(foe.x-hero.x)/gap,48*(foe.y-hero.y)/gap);
+            }else lineEffect(hero,foe,stats.color);
+        }
+        hitEffect(hero,foe,stats.color);
+        if(motion.triple)notice('battle-status',motion.move.name+' · '+(3-motion.hits.length)+' / 3타');
+        strikeTarget(foe,Math.round(power),motion.twin);
+        if(foe.hp<=0)defeat(foe);
+    }
+    if(part>=1)game.motion=null;
+}
+function grantShield(value,until){
+    if(gameTime()>=game.shieldUntil||value>=game.shield){
+        game.shield=value;game.shieldUntil=until;
+    }
+}
+function hasWings(){
+    return player?.role==='rapid'&&game.formStage>=4;
+}
+function canFly(){
+    return hasWings()||(player?.role==='rapid'&&flightSeconds(game.stage.number)>0&&items[player.equipped]?.atlasRow===3);
+}
+function land(g){
+    g.flying=false;
+    g.flightUntil=0;
+    // A shot in progress continues from the ground. Already launched arrows keep their origin.
+    if(g.motion?.flying){
+        if(g.motion.echo)g.motion.echo.flying=false;
+        g.motion.flying=false;
+        g.motion.move.name='활 · 지상 사격';
+    }
+}
+const spinTurns=3;
+const spinNames=['도끼 회전','칼 회전','지팡이 회전','회전 연사','월륜 회전'];
+function usesSpinKick(){
+    return game.stage.number===1&&(player.role==='assault'||(player.role==='rapid'&&!player.equipped));
+}
+function spinName(){
+    const row=weaponRow(player.equipped,items[player.equipped]);
+    if(row!==undefined)return spinNames[row];
+    if(player.equipped)return player.equipped.endsWith('w4')?'회전 타격':'회전 사격';
+    if(player.role==='control')return '월륜 회전';
+    if(usesSpinKick())return '공중 3회전 발차기';
+    if(player.role==='assault')return '청뢰 회전';
+    return '';
+}
+function spinProfile(){
+    const id=player.equipped,item=items[id],row=weaponRow(id,item);
+    const ordinary=!!id&&row===undefined,close=ordinary&&id.endsWith('w4');
+    const orbit=row===4||(!id&&player.role==='control'),volley=row===3||(ordinary&&!close);
+    const range=(volley?weaponProfile(id,item.kind).range:115)*game.reachScale;
+    return {id,item,row,ordinary,close,orbit,volley,range};
+}
+function spinTargets(origin,range){
+    return livingEnemies().filter(foe=>distance(origin,foe)<=range&&canTravel(origin,foe));
+}
+async function startSpin(){
+    const g=game,name=spinName(),{id,item,row,ordinary,close,orbit,volley,range}=spinProfile();
+    const spinKick=!id&&usesSpinKick();
+    const rapidKick=spinKick&&player.role==='rapid';
+    if(!name||g.over||busy||g.fighting||g.motion||g.stepping||g.burrow||menuOpen())return;
+    let now=gameTime();
+    cancelStep();
+    if(now<g.spinUntil){
+        notice('battle-status',name+' · '+Math.ceil((g.spinUntil-now)/(1000*gameSpeed))+'초 후 사용 가능');
+        return;
+    }
+    let damage=g.stats.attack*(rapidKick?1.5:1);
+    if(id){
+        const base=await weaponDamage(id,item);
+        if(base==null||g!==game||g.over)return;
+        now=gameTime();
+        damage=base*(volley?1:1.5);
+    }
+    inputs.clear();g.target=null;g.path=[];g.pursuit=[];g.aim=0;g.chain=null;
+    g.spinUntil=now+abilities.special.seconds*1000*gameSpeed;
+    g.motion={spin:true,orbit,spinKick,row,damage,volley,shots:[],fired:0,id,ordinary,close,
+        shotCount:row===3?volleySize:spinTurns,hover:g.flying?(heroHeight+1)*heroScale*g.actorScale*.54:0,
+        height:(heroHeight+1)*heroScale*g.actorScale,heavy:['defense','control'].includes(player.role),
+        contacts:new Set(),face:g.face,start:now,range,turn:0,windTurn:0,twin:now<g.twinUntil,
+        grade:item?.grade??Math.max(1,Math.ceil(g.formStage/2)),
+        move:{name,length:spinTurns*(volley?900:orbit?680:510)/(id?weaponAttackSpeed:attackSpeed),impact:.5,color:item?.color??(ordinary?weaponProfile(id,item.kind).color:g.stats.color)}};
+    notice('battle-status',name+(rapidKick?' · 발차기 1회당 공격력의 1.5배':volley?' · 공중 3회전 · '+(ordinary?'3발':'화살 9발'):id?
+        ' · 3회전 · 한 바퀴마다 무기 피해 1.5배':' · 한 바퀴마다 주변 적을 공격합니다.'));
+}
+function settleVolley(m,part){
+    const g=game,now=m.start+part*m.move.length,phase=spinFlight(part);
+    m.turn=Math.floor(phase*spinTurns);
+    while(m.fired<m.shotCount&&phase*m.shotCount>=m.fired+.5){
+        const enemies=spinTargets(g.hero,m.range);
+        const target=enemies.includes(g.enemy)?g.enemy:enemies.sort((a,b)=>distance(g.hero,a)-distance(g.hero,b))[0];
+        for(const offset of m.twin?[0,-7]:[0]){
+            m.shots.push(spinArrow(m,m.fired,g.hero,target,target?enemyHeight(target):0,offset));
+        }
+        weaponSound({id:m.id,bow:!m.ordinary,bolt:m.ordinary,grade:m.grade},player.role);
+        m.fired++;
+    }
+    for(const shot of m.shots){
+        if(shot.hit||now<shot.start+shot.move.length)continue;
+        shot.hit=true;
+        const foe=shot.enemy;
+        if(!foe||foe.hp<=0||!onShotPath(shot,enemyHeight(foe)))continue;
+        strikeTarget(foe,m.damage,false);
+        hitEffect(shot.origin,foe,m.move.color);
+        if(foe.hp<=0){selectEnemy(foe);defeat(foe);}
+    }
+}
+function settleSpin(m,part){
+    const g=game;
+    const turns=spinFlight(part)*spinTurns;
+    if(m.volley)settleVolley(m,part);
+    else if(m.windTurn<spinTurns&&turns>=m.windTurn+.2){
+        if(m.orbit)weaponSound({moon:true,grade:m.grade},'control');
+        else if(m.row===1||!m.id)swordWind(m.windTurn,.28,m.face);
+        else weaponSound({...m,staff:m.row===2},player.role);
+        m.windTurn=Math.floor(turns-.2)+1;
+    }
+    // Count all elapsed sweeps even if a frame spans several impacts.
+    while(!m.volley&&m.turn<spinTurns&&turns>=m.turn+(m.orbit?.001:.5)){
+        const foes=spinTargets(g.hero,m.range);
+        // Resolve patrols before the campaign defeat starts its asynchronous save.
+        foes.sort((a,b)=>Number(!!b.patrol)-Number(!!a.patrol));
+        for(const foe of foes){
+            if(m.orbit){
+                const angle=Math.atan2(foe.y-g.hero.y,(foe.x-g.hero.x)*m.face);
+                const bearing=(angle/(2*Math.PI)+1)%1;
+                if(m.contacts.has(foe)||turns-m.turn<bearing)continue;
+                m.contacts.add(foe);
+            }
+            strikeTarget(foe,m.damage,m.twin);
+            hitEffect(g.hero,foe,m.move.color);
+            if(foe.hp<=0){
+                selectEnemy(foe);
+                defeat(foe);
+            }
+        }
+        if(m.orbit&&turns<m.turn+1)break;
+        m.turn++;
+        m.contacts.clear();
+    }
+    if(part>=1){
+        g.motion=null;
+        if(!g.enemy&&g.campaignEnemy?.hp>0)selectEnemy(g.campaignEnemy);
+    }
+}
+function toggleFlight(){
+    if(player.role!=='rapid'||game.over)return;
+    const seconds=hasWings()?flightSeconds(10):flightSeconds(game.stage.number);
+    if(!seconds){notice('battle-status','세라엘은 2단계부터 비행할 수 있습니다.');return;}
+    if(game.flying){land(game);notice('battle-status','착지 · Shift+F 비행');return;}
+    if(!canFly()){notice('battle-status','활을 장착하면 Shift+F로 비행할 수 있습니다.');return;}
+    if(game.motion||busy||game.fighting)return;
+    startFlight(seconds);
+}
+function startFlight(seconds){
+    game.flying=true;
+    game.flightUntil=performance.now()+seconds*1000;
+    for(const foe of livingEnemies())foe.motion=null;
+    notice('battle-status',seconds+'초간 비행 중 피해 면역 · Shift+F 착지');
+}
+function showDurability(weapon,remaining){
+    const row=$('weapon-condition'),bar=$('weapon-durability');
+    row.hidden=!weapon;
+    if(!weapon){row.classList.remove('low');return;}
+    if(row.title!==weapon.name)row.title=weapon.name;
+    const max=weapon.affinity?relicInfo(weapon).durability:0;
+    bar.hidden=!max||remaining==null;
+    row.classList.toggle('low',!bar.hidden&&remaining*10<=max*3);
+    if(!bar.hidden){
+        if(bar.max!==max)bar.max=max;
+        if(bar.value!==remaining)bar.value=remaining;
+    }
+    notice('durability-number',!max?'소모 없음':(remaining??'—')+' / '+max);
+}
+function hud(){
+    if(!game||!player)return;
+    if(game.readyTime)return renderReady();
+    renderQuickBag();
+    $('hero-name').textContent=roles[player.role].name;
+    const portrait=$('portrait').querySelector('img');
+    setPortrait(portrait,player.role,game.formStage);
+    $('hp').max=game.stats.hp;$('hp').value=game.hp;notice('hp-number',Math.ceil(game.hp)+' / '+game.stats.hp);
+    abilityHud(gameTime());
+    notice('stage-name',game.stage.number+'단계 · '+game.stage.name+' · '+areaName(game.area));
+    const goal=(game.stage.killGoal??stageEnemies.length)-1;
+    const boss=game.campaignEnemy?.boss?game.campaignEnemy:null;
+    const count=boss?boss.health-boss.hp:Math.min(goal,killCount(game));
+    const entry=$('boss-entry');
+    const opened=!!game.bossUnlocked;
+    $('boss-unlocked').hidden=!opened||game.clear;
+    if(opened){
+        notice('boss-clear',game.stage.number+'단계 일반 전투 클리어 · '+game.stage.boss.name);
+        notice('boss-place',bossLocation(game));
+    }
+    entry.hidden=!!boss||(!opened&&!me.testTravel&&game.clear);
+    if(!entry.hidden){
+        notice('boss-entry',opened?bossEntryLabel(game):me.testTravel?'대장방 입장':bossGuide(game));
+        entry.title=areaName(game.stage.boss.area)+' · '+game.stage.boss.name;
+    }
+    notice('battle-progress',(boss?'적중 ':'처치 ')+count+' / '+(boss?.health??goal));
+    $('kill-meter').max=boss?.health??goal;
+    $('kill-meter').value=count;
+    notice('battle-experience','경험치 '+(player.experience??0).toLocaleString('ko-KR'));
+    const armor=Object.values(player.armor).length,remaining=player.relics?.vault?.[player.equipped]?.[0];
+    showDurability(items[player.equipped],remaining);
+    notice('battle-wear',(items[player.equipped]?.name??'기본 공격')+(remaining?' · 내구도 '+remaining:'')+(armor?' · 방어구 '+armor+'개':''));
+    notice('coin-count',(player.coins??0).toLocaleString('ko-KR')+'코인');
+    const remainingFlight=game.flying?Math.max(0,game.flightUntil-performance.now())/1000:0;
+    $('ally-open').hidden=game.stage.number<5;
+    const active=game.motion;
+    const spinWait=Math.ceil((game.spinUntil-gameTime())/(1000*gameSpeed));
+    notice('combo-step',active?.spin?active.move.name+' · '+active.turn+' / '+spinTurns:game.flying?'비행 '+remainingFlight.toFixed(1)+'초 · Shift+F 착지':active?.special||active?.weapon||active?.single ? active.move.name : active ? (active.hitNumber+1)+'/2 · '+active.move.name :
+        spinName()?'F '+spinName()+(spinWait>0?' · '+spinWait+'초':'')+(canFly()?' · Shift+F 비행':''):
+        player.role==='support'?'F '+stepStatus():player.equipped?'클릭 · 장착 무기 공격':game.chain ? '연계 공격 준비' : '클릭 · 무작위 2연타');
+    const guard=Math.max(0,game.guardUntil-gameTime())/(1000*gameSpeed);
+    notice('guard-count',game.twinUntil>gameTime()?'쌍격 '+Math.ceil((game.twinUntil-gameTime())/(1000*gameSpeed))+'초':game.shieldUntil>gameTime()&&game.shield>0?'보호막 '+Math.ceil(game.shield):guard ? '피해 감소 · '+guard.toFixed(1)+'초' :
+        game.burnUntil>gameTime()?'화상':game.slowUntil>gameTime()?'감속':
+        game.quickCharge?'중격 충전 대기':'');
+    const rest=player.equipped?Math.max(0,game.skillAt-gameTime())/(1000*gameSpeed):0;
+    const nextKick=COMBO[KICKS[game.kickStep??0]].name;
+    $('skill').title=!player.equipped?'다음 발차기 · '+nextKick:game.flying?'이동 중 E 비행 사격 · Shift+F 착지':items[player.equipped]?.family==='활'?(player.role==='rapid'?'E 제자리·이동 사격 · Shift+E 점프 사격':'이동 중 E 사격 · 정지 또는 Shift+E 점프 사격'):'장착한 무기의 공격을 실행합니다.';
+    $('skill').disabled=rest>0||game.over||game.fighting||!!game.motion;
+    $('skill').querySelector('span').textContent=game.flying?'비행 '+remainingFlight.toFixed(1)+'초':rest>0?rest.toFixed(1)+'초':player.equipped?'무기 공격':'발차기';
+    $('pickup-coins').disabled=game.over;
+    notice('find-enemy',opened&&!game.clear?'대장방 위치':game.clear&&!boss&&game.stage.portal?'2단계 포털 위치':boss?'대장 몹 위치':'다음 몹 위치');
+}
+function readyFigure(){
+    const file=game.outfit??clearFloor('hero-'+player.role,image('hero-'+player.role));
+    const srcH=file.naturalHeight??file.height;
+    if(!srcH)return;
+    const c=$('ready-body').getContext('2d'),w=(file.naturalWidth??file.width)/srcH;
+    const weapon=items[player.equipped];
+    const reach=[.74,.74,.73,.69,.61][weapon?.atlasRow]??.74;
+    const h=Math.min(735,784/w,480/reach);
+    c.clearRect(0,0,880,920);
+    c.save();c.translate(player.equipped?400:440,831);
+    drawRisingLight(c,game.hero,h,false);
+    const body=()=>c.drawImage(file,-w*h/2,-h,w*h,h);
+    if(player.equipped)drawHeld(c,player.equipped,weapon,{role:player.role,face:1},{},h,game.formStage,body);
+    else body();
+    drawRisingLight(c,game.hero,h,true);
+    c.restore();
+}
+const weaponStage=item=>item.grade===1?1:item.shopStage;
+const armorNames={shield:'방패',head:'투구',body:'방호복',arms:'팔 보호대',legs:'하체 보호대'};
+const gear=id=>['무기','방어'].includes(items[id].category);
+const worn=id=>player.equipped===id||Object.values(player.armor).includes(id);
+function equipmentList(){
+    return [['무기',player.equipped],...Object.entries(armorNames).map(([key,name])=>[name,player.armor[key]])];
+}
+function preBattleWeapons(panel,owner,stock){
+    panel.replaceChildren();
+    panel.hidden=!owner;
+    if(!owner)return;
+    panel.className='prebuy';
+    const weapons=(stock??[]).filter(id=>items[id]?.affinity===owner.role);
+    weapons.sort((a,b)=>items[a].grade-items[b].grade);
+    panel.append(node('strong',roles[owner.role].name+' · '+mainFamily(owner.role)+' 구매'));
+    if(!weapons.length){
+        panel.append(node('small',!me.weaponStock?'이전 서버가 실행 중입니다. 운영자에게 서버 업데이트를 요청하세요.':'무기는 2단계부터 구매할 수 있습니다.'));
+        return;
+    }
+    const select=node('select'),buy=node('button','구매'),status=node('small');
+    select.setAttribute('aria-label','구매할 무기');
+    buy.type='button';buy.className='primary';
+    status.setAttribute('role','status');
+    for(const id of weapons){
+        const item=items[id];
+        select.add(new Option(item.grade+'등급 · '+item.name+' · '+prices[id].toLocaleString('ko-KR')+' 코인',id));
+    }
+    const preferred=weapons.find(id=>items[id].affinity===owner.role&&items[id].grade===Math.max(1,Math.floor(owner.stage/2)));
+    if(preferred)select.value=preferred;
+    const update=()=>{
+        const missing=prices[select.value]-owner.coins;
+        buy.disabled=missing>0||(owner.armory[select.value]??0)>=30;
+        status.textContent='장착 중 · '+(items[owner.equipped]?.name??'맨손')+
+            ((owner.armory[select.value]??0)>=30?'　무기고 수량 초과':missing>0?'　'+missing.toLocaleString('ko-KR')+' 코인 부족':
+                '　구매 후 무기고에서 착용');
+    };
+    select.onchange=update;
+    update();
+    panel.append(select,buy,status);
+    buy.onclick=async()=>{
+        if(busy||selected!==owner.id)return;
+        const id=select.value,inLobby=panel.id==='lobby-weapons';
+        busy=true;buy.disabled=true;select.disabled=true;
+        try{
+            const result=await api('/shop/buy',{player:owner.id,item:id,quantity:1});
+            if(!me)return;
+            if(inLobby){
+                me.players=me.players.map(p=>p.id===owner.id?result.player:p);
+                if(selected!==owner.id)return;
+                lobby();
+            }else{
+                setPlayer(result.player);
+                renderReady();
+            }
+            panel.querySelector('select').value=id;
+            panel.querySelector('select').onchange();
+            panel.querySelector('small').textContent=items[id].name+' 구매 · 무기고 보관 · 잔액 '+result.player.coins.toLocaleString('ko-KR')+' 코인';
+        }catch(e){
+            if(!sessionError(e))status.textContent=e.message;
+        }finally{busy=false;buy.disabled=false;select.disabled=false;}
+    };
+}
+function renderReady(){
+    const g=game,s=g.stats,role=roles[player.role];
+    if(!g.readyTime)return;
+    notice('ready-stage',g.stage.number+'단계'+(g.formStage!==g.stage.number?' · '+g.formStage+'단계 변신':''));
+    notice('ready-place',g.stage.name+' · '+areaName(g.area));
+    notice('ready-name',role.name);
+    preBattleWeapons($('ready-weapons'),player,g.stage.stock);
+    $('ready-body').setAttribute('aria-label',role.name+' 전신 · '+(items[player.equipped]?.name??'맨손'));
+    notice('ready-coins',player.coins.toLocaleString('ko-KR')+' 코인');
+    for(const [key,label] of [['hp','health'],['mp','mana']]){
+        $('ready-'+key).max=s[key];$('ready-'+key).value=g[key];
+        notice('ready-'+label,Math.ceil(g[key])+' / '+s[key]);
+    }
+    const stats=$('ready-stats');stats.replaceChildren();
+    for(const [key,value] of [['공격력',s.attack],['방어력',totalDefense(s.defense)+'%'],['마법력',s.magic],['마나 회복',s.regen+'/초'],['경험치',player.experience]]){
+        const row=node('div');row.append(node('dt',key),node('dd',value));stats.append(row);
+    }
+    const equipment=$('ready-gear');equipment.replaceChildren();
+    for(const [type,id] of equipmentList()){
+        const row=node('div'),text=node('div'),item=items[id];
+        if(item)row.append(itemIcon(id));
+        const remaining=player.relics?.vault?.[id]?.[0];
+        const bonus=!item?'':type!=='무기'?' · 피해 감소 '+armorProtection(id)+'%':' · 공격력 '+(item.affinity?relicInfo(item).damage:item.damage);
+        text.append(node('small',type+bonus),node('strong',item?.name??'미장착'));
+        if(remaining)text.append(node('small','내구도 '+remaining));
+        row.append(text);equipment.append(row);
+    }
+    const magic=$('ready-magic');magic.replaceChildren();
+    for(const [slot,a] of Object.entries(abilities)){
+        const step=slot==='special'&&player.role==='support';
+        const wait=Math.ceil((g[slot+'Until']-gameTime())/(1000*gameSpeed));
+        const status=slot==='special'&&player.role==='control'?'Shift+R과 공통 대기시간 10초':
+            step?(player.step?.left??0)+'회 남음':wait>0?wait+'초 후 사용':a.cost+' MP';
+        const line=node('div',a.key+'　'+s[slot]);
+        line.append(node('small',status));magic.append(line);
+    }
+    notice('ready-bag','보관함 '+player.inventory.length+'/'+inventoryLimit());
+    notice('ready-status',g.over?'체력이 소진되었습니다. 출전하면 시작 지점에서 다시 시작합니다.':
+        '무기와 방어구는 개인 무기고에서 착용하세요. 보관함에는 음식과 마법시약만 넣을 수 있습니다.');
+    notice('ready-enter',g.stage.number+'단계 전장 '+(g.over?'다시 시작':'입장')+'　›');
+    g.redraws=12;readyFigure();
+}
+function enterBattle(g){
+    if(game!==g||!me)return;
+    const elapsed=performance.now()*gameSpeed-g.readyTime;
+    delete g.readyTime;
+    for(const key of Object.keys(g))if(key.endsWith('Until')&&g[key]>0)g[key]+=elapsed;
+    for(const foe of livingEnemies())foe.attackAt+=elapsed;
+    if(g.patrolAt)g.patrolAt+=elapsed;
+    if(g.spawnAt)g.spawnAt+=elapsed/gameSpeed;
+    g.resourceAt=gameTime();lastSave=gameTime();priorFrame=lastSave;
+    screen('battle');followCamera(true);hud();
+}
+async function crossRift(g){
+    closeDialogs();inputs.clear();isBattle=false;
+    try{
+        const art=g.outfit??clearFloor('hero-'+player.role,image('hero-'+player.role));
+        const role=player.role,id=player.equipped;
+        await showRift(g.stage,art,g.district.image,(c,size,t,fall)=>{
+            const actor={heading:fall>.75?4:fall>.22?3:2,stride:size*1.65*Math.max(0,t-.23)*4.6};
+            const pose={role,face:1,gait:t>.23?'run':null};
+            const body=()=>{
+                if(pose.gait)return drawGait(c,actor,pose,size,g.formStage);
+                const ratio=(art.naturalWidth??art.width)/(art.naturalHeight??art.height);
+                c.drawImage(art,-size*ratio/2,-size,size*ratio,size);
+                return true;
+            };
+            return id?drawHeld(c,id,items[id],pose,actor,size,g.formStage,body):body();
+        },riftSound);
+    }catch(error){console.warn(error);}
+    finally{enterBattle(g);}
+}
+for(const button of $('ready-shop').children){
+    button.onclick=()=>openShop(button.dataset.type);
+}
+$('ready-sell').onclick=()=>openShop('판매');
+$('ready-bag').onclick=openInventory;
+$('ready-armory').onclick=openArmory;
+$('ready-switch').onclick=()=>leaveGame(false);
+$('ready-enter').onclick=enterPreparedBattle;
+async function enterPreparedBattle(){
+    if(busy||!game?.readyTime)return;
+    if(game.over)return start(true,false,true);
+    busy=true;
+    try{
+        await crossRift(game);
+    }catch(e){
+        if(!sessionError(e))notice('ready-status',e.message);
+    }finally{busy=false;}
+}
+async function start(restart=false,prepare=false,transition=!restart&&!prepare,testBoss=false){
+    if(busy||!selected||!me)return;
+    busy=true;
+    try{
+        const chosen=me.players.find(p=>p.id===selected);
+        player=chosen;
+        image('hero-'+player.role);
+        for(const pose of [0,1,3,4])image('combo-'+player.role+'-'+pose);
+        testBoss=testBoss||Boolean(restart&&game?.testBoss);
+        const testPortal=game?.returnPortal&&game.testBoss?game.run:undefined;
+        const autoPortal=Boolean(game?.returnPortal);
+        const portalReward=autoPortal&&game.portalReward;
+        const response=await api('/stage/start',{player:player.id,restart,testBoss,testPortal,revive:restart&&game?.over});
+        if(testBoss&&!response.run.startsWith('boss:'))throw Error('대장방 바로 입장을 위해 게임 서버를 다시 시작하세요.');
+        const stage=response.stage;
+        if(stage.field){
+            stage.field=createField(stage);
+            await stage.field.loaded;
+        }
+        if(chosen.equipped&&weaponStage(items[chosen.equipped])>stage.number)chosen.equipped=null;
+        loadGuardian(stage.number);
+        if(!stage.boss)throw Error('보스방 적용을 위해 게임 서버를 다시 시작하세요.');
+        // A server started before the map update can still serve the static manifests.
+        if(!stage.districtMaps){
+            const folder=n=>n===1?'./스테이지 1/':'./stages/'+String(n).padStart(2,'0')+'/';
+            const base=folder(stage.number);
+            const manifest=await fetch(base+'districts.json',{cache:'no-store'});
+            if(!manifest.ok)throw new Error('지도 목록을 읽지 못했습니다. 게임 서버를 다시 시작해 주세요.');
+            stage.districtMaps=(await manifest.json()).map(zone=>({...zone,image:folder(zone.assetStage??stage.number)+zone.file}));
+            stage.areaCount=stage.districtMaps.length;
+            const updated=await fetch(base+'stage.json',{cache:'no-store'});
+            if(updated.ok){
+                const {name,spawn,camp,shop,enemies}=await updated.json();
+                Object.assign(stage,{name,spawn,camp,shop,enemies});
+            }
+        }
+        const formStage=testerForm(stage.number)?10:stage.number;
+        const [outfit,,wings]=await Promise.all([
+            loadStageOutfit(player.role,formStage), loadGaits(player.role,formStage),
+            player.role==='rapid'&&formStage>=4?loadStageOutfit('rapid',8):null
+        ]);
+        if(wings)setWingArt(wings);
+        if(!me||selected!==chosen.id)return;
+        if(prepare||transition)await image('hero-'+player.role).decode();
+        const state=response.snapshot;
+        // Older market saves used separate compass rooms. Place their occupants
+        // on the corresponding adjoining plaza, retaining the saved drop IDs.
+        if(stage.field&&stage.number===1){
+            const offsets=[[0,0],[1672,0],[-1672,0],[0,941],[0,-941]];
+            for(const entry of [state,...response.loot,...response.coins]){
+                if(!entry?.area||!offsets[entry.area])continue;
+                const [x,y]=offsets[entry.area];
+                entry.x=(entry.x??836)+x;entry.y=(entry.y??450)+y;
+                if(entry===state){entry.area=0;entry.enemyX+=x;entry.enemyY+=y;}
+                else entry.legacyArea=entry.area;
+            }
+        }
+        const scale=stageWorldScale(stage);
+        const expandedMap=scale>1;
+        cameraZoom=(expandedMap?2.1:2.45)*battleScale;
+        cameraWidth=viewWidth/cameraZoom;cameraHeight=viewHeight/cameraZoom;
+        // A stage visit starts at its entrance, never in the previous boss chamber.
+        const freshVisit=response.cleared||(!state&&Boolean(game&&game.stage.number!==stage.number));
+        const area=freshVisit?0:validArea(stage,state?.area);
+        const district=configureDistrict(stage,area);
+        if(expandedMap){
+            try{await district.image.decode?.();}
+            catch{throw new Error('지도 파일을 읽지 못했습니다. 게임 서버를 다시 시작해 주세요.');}
+        }
+        if(!me)return;
+        for(const enemy of stageEnemies){image('enemy-'+enemy.art);image('enemy-attack-'+enemy.art);}
+        const spawn=scalePoint(autoPortal&&response.portalReady?{x:stage.portal.x-48,y:stage.portal.y}:stage.spawn??CAMP,scale);
+        const saved=state&&!freshVisit?nearestRoad(scalePoint(state,scale),expandedMap?Infinity:150*scale):null;
+        const hero={...(saved??nearestRoad(spawn)??camp)};
+        const cleared=Boolean(response.cleared||response.portalReady);
+        const needsRestart=!cleared&&state?.hp===0;
+        const stats=heroStats(player.role,stage.number);
+        if(player.role==='rapid'&&formStage!==stage.number){
+            const form=heroStats(player.role,formStage);
+            stats.special=form.special;stats.r=form.r;
+        }
+        field.style.cursor='';
+        game={stats,revision:state?.revision??0,alliance:'',companions:[],allies:[],flying:false,flightUntil:0,mp:stats.mp*(state?.mana??100)/100,
+              resourceAt:gameTime(),spellUntil:0,specialUntil:0,regenUntil:0,quickCharge:state?.quickCharge===true,
+              meleeFastUntil:0,meleeDmgUntil:0,anchorUntil:0,frostUntil:0,spinUntil:0,
+              run:response.run,testBoss,stage,formStage,outfit,area,scale,actorScale:expandedMap?2.1:1,reachScale:expandedMap?1.35:1,
+              bossStarted:!!state?.bossStarted,bossHits:state?.bossHits??0,
+              portal:stage.portal?{...stage.portal,...scalePoint(stage.portal,scale)}:null,
+              district,twinUntil:0,entryGate:null,index:response.progress,repeatKills:response.repeatKills??0,roomKills:freshVisit?0:state?.roomKills??0,spawnHistory:new Map(),hero,enemy:null,campaignEnemy:null,patrols:[],patrolAt:0,
+              patrolKills:response.patrolKills??0,patrolPending:Promise.resolve(),
+              hp:stats.hp*(cleared&&state?.hp===0?100:(state?.hp??100))/100,target:null,path:[],pursuit:[],pursuitAt:0,
+              camera:{x:0,y:0},aim:0,chain:null,motion:null,face:1,skillAt:0,coinPulse:0,coinQueued:false,
+              guardUntil:0,speedUntil:0,speedBoost:0,rangeUntil:0,fastUntil:0,resistUntil:0,healUntil:0,
+              burnUntil:0,burnAt:0,slowUntil:0,clear:cleared,over:needsRestart,restartAt:needsRestart?performance.now()+1200:0,
+              fighting:false,nextStage:cleared&&stage.number<10?stage.number+1:null,
+              guardReduction:.10,shield:0,shieldUntil:0,immuneUntil:0,reviveUntil:0,dmgUntil:0,dmgBoost:0,
+              rangeBoost:.15,fastBoost:.05,slowResist:0};
+        if(state){
+            for(const kind of ['guard','speed','range','fast','resist','heal','burn','slow','shield','immune','revive','dmg','spell','special','regen','meleeFast','meleeDmg','anchor','frost','twin','spin'])
+                if(state[kind])game[kind+'Until']=gameTime()+state[kind];
+            game.speedBoost=state.speedBoost??0;
+            for(const field of ['guardReduction','rangeBoost','fastBoost','slowResist','dmgBoost'])
+                if(state[field]!==undefined)game[field]=state[field];
+            game.shield=(state.shieldValue??0)*stats.hp/100;
+        }
+        effects.length=0;loot.length=0;coins.length=0;$('retry').hidden=!cleared||Boolean(stage.portal);
+        const position=entry=>{
+            const [x,y]=stage.positions[enemySlot(stage,Math.max(0,entry.enemy))];
+            const storedArea=entry.area??0;
+            return {...scalePoint({x:entry.x??x,y:entry.y??y},scale),area:entry.legacyArea?0:validArea(stage,storedArea),storedArea,
+                    enemy:entry.enemy,run:game.run,pending:false,retry:0};
+        };
+        for(const entry of response.loot)addLoot({...position(entry),item:entry.item??stage.drops[enemySlot(stage,entry.enemy)]});
+        for(const entry of response.coins){const coin=position(entry);coins.push({...coin,x:coin.x+21,y:coin.y+8,value:entry.value??(entry.enemy%10+1)*100});}
+        alignDistrictDrops();
+        if(autoPortal&&response.portalReady){
+            Object.assign(game.hero,{x:game.portal.x,y:game.portal.y});
+            game.advanceAt=performance.now()+3500;
+        }else if(!freshVisit&&response.spawnDelay>0)game.spawnAt=performance.now()+Math.min(response.spawnDelay,respawnMs);
+        else spawnEnemy(!freshVisit&&state?.index===game.index?state:null,testBoss||(restart&&!cleared&&game.index===stage.killGoal-1));
+        if(!game.campaignEnemy?.boss&&!game.advanceAt)spawnRoomPatrols();
+        if(!expandedMap)paintDistrict();
+        $('boss-prize').hidden=true;updateAbilityTitles();
+        game.readyTime=performance.now()*gameSpeed;
+        $('previous-stage').hidden=stage.number===1;
+        $('previous-stage').textContent=(stage.number-1)+'단계로 이동';
+        $('next-stage').hidden=stage.number===10;
+        $('next-stage').textContent=(stage.number+1)+'단계로 이동'+(me.testTravel?' · 테스트':'');
+        stageTravelNotice('');
+        notice('battle-status',autoPortal?'선배 전사를 만나 2단계로 이동합니다.':response.portalReady?'1단계 재입장 · 대장 재도전 또는 2단계 이동 가능':game.over?'체력이 소진된 전장입니다. 시작 지점에서 다시 시작합니다.':game.spawnAt?'다음 몹이 곧 등장합니다.':
+            cleared?'클리어한 전장입니다. 단계 이동 버튼을 사용할 수 있습니다.':game.district.field?'사방으로 이어진 전장 · M 지도에서 광장을 누르면 달려갑니다.':'저장된 전투를 이어서 시작했습니다.');
+        if(testBoss)notice('battle-status',areaName(game.area)+' · '+stage.boss.name+' · '+stage.boss.hits+'타 적중 시 승리');
+        if(prepare){
+            game.resumeFromStorage=Boolean(saved)&&!game.over;
+            screen('ready');renderReady();window.scrollTo(0,0);
+        }
+        else if(transition)await crossRift(game);
+        else enterBattle(game);
+        if(autoPortal&&response.portalReady)showPortal(true,portalReward);
+    }catch(e){
+        if(!sessionError(e)){
+            notice(isBattle?'battle-status':!$('ready').hidden?'ready-status':'lobby-status',e.message);
+            if(game?.clear&&game.nextStage)$('retry').hidden=false;
+        }
+    }
+    finally{busy=false;}
+}
+$('start-stage').onclick=()=>start(false,true);
+$('lobby-buy').onclick=async()=>{
+    if(busy||!selected)return;
+    await start(false,true);
+    if(!$('ready').hidden&&game?.readyTime)openShop();
+};
+$('retry').onclick=()=>start(true);
+$('back-lobby').onclick=()=>leaveGame(false);
+function stageTravelNotice(message){
+    notice('stage-travel-status',message);
+    $('stage-travel-status').hidden=!message;
+}
+async function travelStage(direction){
+    if(busy||!game||game.fighting||(game.over&&!me.testTravel))return;
+    const target=game.stage.number+direction;
+    if(direction>0&&!me.testTravel){
+        const firstVisit=target>(player.highestStage??game.stage.number);
+        if(!game.clear){stageTravelNotice('대장방을 클리어한 후 다음 단계로 이동할 수 있습니다.');return;}
+        const experience=game.stage.nextExperience??(target-1)*100,grade=game.stage.grade;
+        const missing=[];
+        if((player.experience??0)<experience)missing.push('경험치 '+experience);
+        if(!Object.keys(player.armory).some(id=>items[id]?.category==='무기'&&(items[id].grade??1)>=grade))
+            missing.push('무기고에 '+grade+'등급 이상 무기');
+        if(!firstVisit&&missing.length){stageTravelNotice(target+'단계 입장에 필요 · '+missing.join(' · '));return;}
+        if(firstVisit&&game.portal){
+            if(game.area){guideToCenter('2단계 포털');return;}
+            if(setDestination(game.portal,'walk'))stageTravelNotice('2단계 포털로 이동 중입니다.');
+            return;
+        }
+    }
+    busy=true;
+    try{
+        await saveProgress(true);
+        const result=await api('/stage/travel',{player:player.id,stage:target});
+        setPlayer(result.player);
+    }catch(e){if(!sessionError(e))stageTravelNotice(e.message);return;}
+    finally{busy=false;}
+    await start();
+}
+$('previous-stage').onclick=()=>travelStage(-1);
+$('next-stage').onclick=()=>travelStage(1);
+function showPortal(automatic=false,reward=null){
+    const g=game;
+    g.portalVisited=true;
+    g.hero.walking=false;g.target=null;g.path=[];inputs.clear();
+    $('portal-outfit').src=outfitSource(player.role,2);
+    const prize=reward?'2단계 전용 무기 '+items[reward].name+' 1개를 무기고에 보관했습니다. ':'';
+    notice('portal-status',automatic?prize+'잠시 후 자동으로 2단계에 입장합니다.':'');
+    $('portal-panel').showModal();
+}
+$('portal-panel').addEventListener('close',()=>{
+    if(game?.stage.portal)game.advanceAt=0;
+});
+$('portal-enter').onclick=async()=>{
+    if(busy||!game?.clear||!game.stage.portal||game.area!==0)return;
+    busy=true;
+    game.advanceAt=0;
+    let returned;
+    try{
+        const result=await api('/stage/portal',{player:player.id,run:game.run,area:game.area,...storagePoint(game.hero,game.scale)});
+        setPlayer(result.player);
+        returned=result.returned;
+        $('portal-panel').close();
+    }catch(e){if(!sessionError(e))notice('portal-status',e.message);return;}
+    finally{busy=false;}
+    await start();
+    if(game?.stage.number===2)notice('battle-status',`2단계 의상을 받았습니다. 개인 무기고로 반납한 장비 ${returned}개.`);
+};
+function validArea(stage,area){
+    const count=stage.areaCount??DISTRICT_COUNT;
+    return Number.isInteger(area)&&area>=0&&area<count?area:0;
+}
+// Keep saved map coordinates independent of the rendered world dimensions.
+function stageWorldScale(stage){return stage.districtMaps?Math.sqrt(10)*.4:1;}
+function scalePoint(point,scale){return {x:point.x*scale,y:point.y*scale};}
+function storagePoint(point,scale){
+    const {x,y}=scalePoint(point,1/scale);
+    return {x:Number(x.toFixed(3)),y:Number(y.toFixed(3))};
+}
+function areaName(area){
+    if(area===0&&game?.district.field&&game.hero&&game.area===0)return sector(game);
+    return game?.stage.districtMaps?.[area]?.name??districtName(area);
+}
+function districtIllustration(stage,area){
+    return stage.districtMaps?.[area];
+}
+function loadDistrictArtwork(path){
+    if(!path)return null;
+    if(!districtArtwork.has(path)){
+        if(districtArtwork.size>=3){
+            const stale=[...districtArtwork.keys()].find(key=>key!==game?.district.illustration?.image);
+            districtArtwork.delete(stale);
+        }
+        const image=new Image();
+        image.src=path;
+        districtArtwork.set(path,image);
+    }
+    return districtArtwork.get(path);
+}
+function configureDistrict(stage,area){
+    const illustration=districtIllustration(stage,area);
+    const scale=stageWorldScale(stage);
+    const field=area===0?stage.field:null;
+    stageEnemies=configureStage({...stage,field,worldScale:scale,flatGround:!illustration,
+        walkAreas:illustration?.walkAreas??[],blockedAreas:illustration?.blockedAreas??[]});
+    if(!area){
+        const stageCamp=stage.camp??CAMP,stageShop=stage.shop??SHOP;
+        camp={...stageCamp,...nearestRoad(scalePoint(stageCamp,scale))};
+        shop={...stageShop,...nearestRoad(scalePoint(stageShop,scale))};
+    }
+    const gates=(illustration?.gates??districtExits(area)).flatMap(gate=>{
+        const position=nearestRoad(scalePoint(gate,scale));
+        return position?[{...gate,...position,mapOnly:!!field}]:[];
+    });
+    if(illustration?.arena&&!gates.some(gate=>gate.to===0)){
+        gates.push({...scalePoint({x:666,y:495},scale),to:0,short:'귀환',dx:-1,dy:0});
+    }
+    // Keep only this map and its most recent neighbour decoded.
+    if(illustration){
+        for(const path of districtArtwork.keys()){
+            if(path!==illustration.image&&path!==game?.district.illustration?.image)districtArtwork.delete(path);
+        }
+    }
+    return {gates,field,image:illustration?.arena?chamber(stage):loadDistrictArtwork(illustration?.image),illustration};
+}
+function alignDistrictDrops(){
+    for(const pickup of [...loot,...coins]){
+        if(pickup.area!==game.area)continue;
+        const floor=nearestRoad(pickup);
+        if(floor){pickup.x=floor.x;pickup.y=floor.y;}
+    }
+}
+function guideToCenter(label){
+    const center=DISTRICTS.indexOf(0);
+    const steps=area=>{
+        const index=DISTRICTS.indexOf(area);
+        return Math.abs(index%5-center%5)+Math.abs(Math.floor(index/5)-Math.floor(center/5));
+    };
+    const gate=game.district.gates.find(exit=>exit.to===0||steps(exit.to)<steps(game.area));
+    if(gate&&setDestination(gate,'walk'))notice('battle-status',label+' 방향 · '+areaName(gate.to)+'으로 이동 중입니다.');
+}
+function paintDistrict(){
+    const image=document.createElement('canvas');
+    image.width=Math.round(WORLD.width/game.scale)*2;image.height=Math.round(WORLD.height/game.scale)*2;
+    const graphics=image.getContext('2d');
+    graphics.scale(image.width/WORLD.width,image.height/WORLD.height);graphics.imageSmoothingQuality='high';
+    drawFlatGround(graphics,game.stage.number);
+    districtMap=image;
+}
+function crossDistrict(gate,visiting=false){
+    const g=game,previous=g.area;
+    if(g.potion&&!g.potion.broken)return;
+    if(g.fighting||g.advanceAt||g.returnPortal)return;
+    const boss=g.campaignEnemy;
+    if(boss?.boss&&boss.confirmed!==boss.health-boss.hp){
+        notice('battle-status','대장 타격을 저장하고 있습니다.');
+        return;
+    }
+    if(gate.bossDoor){
+        if(!g.bossUnlocked)return;
+        spawnEnemy(null,true);
+        notice('battle-status',areaName(g.area)+' 입장 · '+g.stage.boss.name+' 남은 타격 '+g.campaignEnemy.hp+'회');
+        return;
+    }
+    const followBoss=!visiting&&g.target?.mode==='boss'&&gate.to===0;
+    const artwork=loadDistrictArtwork(districtIllustration(g.stage,gate.to)?.image);
+    if(artwork&&!artwork.complete){
+        if(!g.loadingGate){
+            g.loadingGate=true;
+            notice('battle-status',areaName(gate.to)+' 지도 불러오는 중…');
+            artwork.decode().catch(()=>{}).finally(()=>{g.loadingGate=false;});
+        }
+        return;
+    }
+    if(artwork&&!artwork.naturalWidth){
+        notice('battle-status','지도 파일을 읽지 못했습니다. 새로고침 후 다시 시도하세요.');
+        return;
+    }
+    g.roomKills=0;g.spawnAt=0;g.patrolAt=0;
+    g.area=gate.to;
+    g.district=configureDistrict(g.stage,g.area);
+    alignDistrictDrops();
+    const entry=g.district.gates.find(exit=>exit.to===previous);
+    const offset=g.stage.number>=3?100:83;
+    const side=g.stage.number>=3&&g.area?95:0;
+    const inset=entry&&nearestRoad({x:entry.x-entry.dx*offset+side,y:entry.y-entry.dy*offset},85);
+    const arrival=entry&&inset&&routeTo(entry,inset).length?inset:entry;
+    Object.assign(g.hero,arrival??nearestRoad({x:836,y:470})??g.stage.spawn);
+    cancelStep();g.companions=[];g.allies=[];g.hero.walking=false;
+    g.entryGate=previous;
+    g.target=null;g.path=[];g.motion=null;g.patrols=[];g.campaignEnemy=null;selectEnemy(null);
+    effects.length=0;
+    spawnEnemy();
+    spawnRoomPatrols();
+    if(visiting)return;
+    followCamera(true);saveProgress(true);
+    if(followBoss&&g.bossUnlocked)guideToBoss();
+    else notice('battle-status',areaName(g.area)+' · 미니맵에서 타워를 선택하면 다른 구역으로 이동합니다.');
+}
+function enemyExclusionZones(){
+    const excluded=game.area?[]:[{...camp,radius:55},{...shop,radius:52}];
+    if(!game.area&&game.portal)excluded.push({...game.portal,radius:55});
+    excluded.push(...game.district.gates.map(gate=>({...gate,radius:50})));
+    excluded.push(...livingEnemies().map(foe=>({...foe,radius:66})));
+    return excluded;
+}
+function livingEnemies(){
+    return [game.campaignEnemy,...game.patrols].filter(enemy=>enemy?.hp>0);
+}
+function selectEnemy(enemy){
+    if(game.enemy===enemy)return;
+    game.enemy=enemy;game.chain=null;game.aim=0;game.pursuit=[];game.pursuitAt=0;
+}
+function randomSpawn(min,max){
+    const g=game,excluded=enemyExclusionZones();
+    const recent=g.spawnHistory.get(g.area)??[];
+    const avoid=excluded.concat(recent);
+    let point=nearbyEnemyPosition(g.hero,avoid,min,max);
+    if(point===g.hero)point=randomEnemyPosition(g.hero,avoid,Math.random,min,420);
+    if(point===g.hero)point=randomEnemyPosition(g.hero,excluded,Math.random,min,420);
+    if(point!==g.hero){
+        recent.push({x:point.x,y:point.y,radius:42});
+        if(recent.length>6)recent.shift();
+        g.spawnHistory.set(g.area,recent);
+    }
+    return point;
+}
+function nearbyEnemyPosition(origin,excluded,min,max){
+    if(game.scale===1)return randomEnemyPosition(origin,excluded,Math.random,min,max);
+    const inView=point=>point.y>=origin.y-82&&point.y<=origin.y+118;
+    const nearby=randomEnemyPosition(origin,excluded,Math.random,min,max,inView);
+    return nearby===origin?randomEnemyPosition(origin,excluded,Math.random,min,max+100):nearby;
+}
+function enemySlot(stage,index){
+    const boss=stage.positions.length-1;
+    return index===(stage.killGoal??stage.positions.length)-1?boss:index%boss;
+}
+function bossEntryLabel(g){
+    return g.bossStarted?'대장방 복귀':g.clear?'대장 재도전':'대장방 입장';
+}
+function bossLocation(g){
+    if(g.bossStarted)return '대장방 복귀 버튼으로 이어서 싸우세요 · 남은 타격 '+(g.stage.boss.hits-g.bossHits)+'회';
+    return (g.stage.field?'D4 중앙':areaName(0))+' 동쪽 → '+areaName(g.stage.boss.area)+' · 금색 대장 입구';
+}
+function unlockBossDoor(g){
+    g.bossUnlocked=true;
+    if(!g.area&&!g.district.gates.some(gate=>gate.bossDoor)){
+        const door={...scalePoint({x:1080,y:500},g.scale),to:g.stage.boss.area,bossDoor:true,short:'대장'};
+        g.district.gates.push(door);
+        // Leave time to read the directions if the last fight ended on the threshold.
+        if(distance(g.hero,door)<=35)g.entryGate=door.to;
+    }
+}
+function guideToBoss(){
+    const g=game;
+    if(!g?.bossUnlocked||g.over||g.stepping||busy)return;
+    if(g.bossStarted){crossDistrict({bossDoor:true});return;}
+    const gate=g.district.gates.find(p=>g.area?p.to===0:p.bossDoor);
+    if(!gate)return;
+    if(gate.bossDoor&&distance(g.hero,gate)<=24){crossDistrict(gate);return;}
+    if(gate.to===g.entryGate)g.entryGate=null;
+    if(setDestination(gate,'boss'))notice('battle-status',areaName(gate.to)+' 입구로 이동 중입니다.');
+}
+function spawnEnemy(saved=null,enterRoom=false){
+    const g=game,b=g.stage.boss,inside=g.area===b.area;
+    const unlocked=g.index>=g.stage.killGoal-1;
+    const bossFight=unlocked&&(enterRoom||(inside&&!g.clear));
+    // Room lineups start at zero. Only the campaign counter controls the door.
+    const next=bossFight?stageEnemies.at(-1):stageEnemies[g.roomKills%(stageEnemies.length-1)];
+    if(bossFight){
+        g.spawnAt=0;g.roomKills=0;
+        g.bossUnlocked=false;g.entryGate=null;
+        if(!inside){
+            g.area=b.area;g.district=configureDistrict(g.stage,g.area);
+            Object.assign(g.hero,scalePoint({x:760,y:515},g.scale));
+            alignDistrictDrops();
+        }
+        g.patrols=[];g.motion=null;g.path=[];g.target=null;g.aim=0;g.chain=null;
+        g.companions=[];g.allies=[];g.alliance='';cancelStep();inputs.clear();effects.length=0;
+        chat.refreshAlliance();
+        g.campaignEnemy=null;selectEnemy(null);
+        const random=enterRoom?randomSpawn(145,220):g.hero;
+        const position=random===g.hero?scalePoint({x:902,y:485},g.scale):random;
+        const hits=Math.min(b.hits-1,g.bossHits);
+        g.bossStarted=true;
+        g.campaignEnemy={...next,...position,name:b.name,form:g.stage.number,color:b.color,home:position,
+            health:b.hits,hp:b.hits-hits,range:enemyRange(next),slow:0,face:-1,
+            attackAt:gameTime()+1900,motion:null,confirmed:hits};
+        selectEnemy(g.campaignEnemy);
+        spawnRoomPatrols();
+        followCamera(true);
+        g.campaignEnemy.sync=saveProgress(true,enterRoom);
+        return;
+    }
+    if(unlocked&&!inside)unlockBossDoor(g);
+    const savedEnemy=!game.clear&&saved?.enemyHp>0?saved:null;
+    const savedPoint=savedEnemy&&Number.isFinite(savedEnemy.enemyX)&&nearestRoad(scalePoint({x:savedEnemy.enemyX,y:savedEnemy.enemyY},game.scale),60*game.scale);
+    const closeEnough=!savedPoint||game.scale===1||distance(game.hero,savedPoint)<=cameraWidth/2;
+    let position=savedPoint&&closeEnough&&routeTo(game.hero,savedPoint).length?savedPoint:null;
+    if(!position)position=randomSpawn(game.scale>1?95:85,180);
+    if(position===game.hero){
+        game.spawnAt=performance.now()+respawnMs;
+        return;
+    }
+    game.campaignEnemy={...next,...position,range:enemyRange(next),hp:savedEnemy?clamp(savedEnemy.enemyHp,1,next.health):next.health,
+                home:position,attackAt:gameTime()+1450,slow:0,motion:null,face:game.hero.x<position.x?-1:1};
+    if(!game.enemy)selectEnemy(game.campaignEnemy);
+}
+function spawnRoomPatrols(respawn=false){
+    const g=game,now=gameTime();
+    if(g.advanceAt||g.over)return;
+    for(let slot=g.patrols.length;slot<2;slot++)addPatrol(now,!respawn);
+    g.patrolAt=now+1000*gameSpeed;
+}
+function updatePatrols(now){
+    const g=game,h=g.hero;
+    if(g.advanceAt||g.fighting||g.campaignEnemy?.boss)return;
+    const main=g.campaignEnemy;
+    if(g.district.field&&main&&main.hp>0&&!(now<main.stopUntil)&&!g.chain&&!g.motion&&distance(h,main)>Math.max(800,cameraWidth)){
+        const position=randomSpawn(140,220);
+        if(position!==h)Object.assign(main,position,{home:position,route:[],motion:null,attackAt:now+1450});
+    }
+    g.patrols=g.patrols.filter(foe=>foe.hp>0&&(now<foe.stopUntil||distance(foe,h)<440||(foe===g.enemy&&(g.aim||g.chain||g.motion))));
+    if(g.enemy?.patrol&&!g.patrols.includes(g.enemy))selectEnemy(g.campaignEnemy);
+    if(g.clear||g.bossUnlocked){
+        // Wait for the last guard as well as the regular enemy before refilling the field.
+        if(!g.campaignEnemy&&!g.patrols.length&&!g.spawnAt)g.spawnAt=performance.now()+1500;
+        return;
+    }
+    if(g.patrols.length>=2||now<g.patrolAt)return;
+    g.patrolAt=now+1000*gameSpeed;
+    addPatrol(now,false);
+}
+function addPatrol(now,entry){
+    const g=game,h=g.hero;
+    const position=randomSpawn(g.scale>1?100:75,155);
+    if(position===h)return;
+    const types=stageEnemies.filter(foe=>!foe.boss);
+    const kind=types[Math.floor(Math.random()*types.length)];
+    const health=Math.ceil(kind.health*.45);
+    g.patrols.push({...kind,...position,range:enemyRange(kind),patrol:true,respawn:!entry,health,hp:health,damage:Math.max(1,Math.floor(kind.damage*.55)),
+                    effect:null,home:position,attackAt:now+(entry?1450:1000),slow:0,motion:null,face:h.x<position.x?-1:1});
+    return kind;
+}
+function progressPayload(){
+    if(!game||!player||game.fighting||game.returnPortal)return null;
+    const now=gameTime();
+    const enemy=game.campaignEnemy;
+    const storedEnemy=storagePoint(enemy??game.hero,game.scale);
+    const snapshot={...storagePoint(game.hero,game.scale),area:game.area,hp:game.hp*100/game.stats.hp,mana:game.mp*100/game.stats.mp,index:game.index,repeatKills:game.repeatKills,roomKills:game.roomKills,
+        enemyX:storedEnemy.x,enemyY:storedEnemy.y,enemyHp:enemy?Math.max(1,enemy.hp):0,speedBoost:game.speedBoost};
+    for(const kind of ['guard','speed','range','fast','resist','heal','burn','slow','shield','immune','revive','dmg','spell','special','regen','meleeFast','meleeDmg','anchor','frost','twin','spin'])
+        snapshot[kind]=Math.max(0,game[kind+'Until']-now);
+    for(const field of ['guardReduction','rangeBoost','fastBoost','slowResist','dmgBoost'])snapshot[field]=game[field];
+    snapshot.quickCharge=game.quickCharge;
+    snapshot.shieldValue=game.shield*100/game.stats.hp;
+    return {player:player.id,run:game.run,snapshot,revision:game.revision,alliance:game.alliance,savedAt:Date.now(),leaving:!!game.leaving};
+}
+async function saveProgress(force=false,enterBoss=false){
+    const now=gameTime();
+    const g=game;
+    if(!g||(!force&&(g.stepping||now-lastSave<(g.alliance?560:1400))))return;
+    const data=progressPayload();
+    if(!data)return false;
+    lastSave=now;
+    try{
+        if(enterBoss)data.enterBoss=true;
+        data.periodic=!force;
+        const result=await api('/stage/save',data);
+        if(g!==game)return false;
+        if(result.arrival&&result.arrival.revision>g.revision){
+            if(g.area!==result.arrival.area){
+                g.revision=result.arrival.revision;
+                return false;
+            }
+            arrive(g,result.arrival,true);
+        }
+        if(data.alliance===g.alliance&&result.allies)g.allies=result.allies;
+        if(g.district.field&&result.nearby&&data.snapshot.area===0){
+            const prior=new Map((g.nearby??[]).map(peer=>[peer.id,peer]));
+            g.nearby=result.nearby.map(({id,role,x,y})=>{
+                const target=scalePoint({x,y},g.scale);
+                const peer=prior.get(id)??{id,role,...target};
+                if(!prior.has(id)){
+                    loadStageOutfit(role,g.stage.number).then(art=>{peer.outfit=art;});
+                    loadGaits(role,g.stage.number);
+                }
+                if(distance(peer,target)>450||!canTravel(peer,target))Object.assign(peer,target);
+                peer.target=target;
+                return peer;
+            });
+            g.nearbyAt=performance.now();
+        }
+        return result.saved;
+    }
+    catch(e){if(!sessionError(e))notice('battle-status','진행 저장에 실패했습니다. 연결을 확인하세요.');}
+}
+function saveOnHide(){
+    if(!game||game.leaving)return;
+    const data=progressPayload();
+    if(data){data.alliance='';data.leaving=true;}
+    if(data)edgeFetch('/api/stage/save',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(data),keepalive:true}).catch(()=>{});
+}
+addEventListener('pagehide',saveOnHide);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveOnHide();});
+function lineEffect(a,b,color,life=320){effects.push({a:{...a},b:{...b},color,start:gameTime(),life});}
+function hitEffect(a,b,color){
+    effects.push({a:{...a},b:{...b},color,start:gameTime(),life:210,impact:true});
+}
+function walk(entity,dx,dy){
+    const fromX=entity.x,fromY=entity.y;
+    const x=fromX+dx,y=fromY+dy;
+    if(canTravel(entity,{x,y})){entity.x=x;entity.y=y;}
+    else{
+        if(dx&&canTravel(entity,{x,y:entity.y}))entity.x=x;
+        if(dy&&canTravel(entity,{x:entity.x,y}))entity.y=y;
+    }
+    recordStep(entity,entity.x-fromX,entity.y-fromY);
+}
+function moveToward(entity,target,d){
+    const gap=distance(entity,target);
+    if(gap<1)return;
+    const step=Math.min(d,gap);
+    walk(entity,(target.x-entity.x)*step/gap,(target.y-entity.y)*step/gap);
+}
+function followCamera(snap=false,now=gameTime()){
+    const {camera}=game;
+    const hero=game.burrow?burrowPosition(game,now):game.hero;
+    if(game.burrow)snap=true;
+    const x=clamp(hero.x-cameraWidth/2,WORLD.left,WORLD.left+WORLD.width-cameraWidth);
+    const y=clamp(hero.y-cameraHeight/2,WORLD.top,WORLD.top+WORLD.height-cameraHeight);
+    camera.x=snap?x:camera.x+(x-camera.x)*.16;
+    camera.y=snap?y:camera.y+(y-camera.y)*.16;
+}
+function setDestination(point,mode){
+    if(!game||game.over||game.stepping)return false;
+    cancelStep();
+    if(game.scale>1&&(mode==='walk'||mode==='run')&&!canWalk(point.x,point.y)){
+        notice('battle-status','이동할 수 없는 곳입니다. 금색 경계 안의 길을 선택하세요.');
+        return false;
+    }
+    const destination=nearestRoad(point,28);
+    if(!destination)return false;
+    const path=routeTo(game.hero,destination);
+    if(!path.length){notice('battle-status','연결된 길을 찾을 수 없습니다.');return false;}
+    if(point.bossDoor||point.mapOnly)game.entryGate=null;
+    game.target={...destination,mode,room:point.mapOnly?point.to:null};game.path=path;
+    game.aim=0;game.chain=null;
+    return true;
+}
+function followRoute(now,dt,speed,goal){
+    if(canTravel(game.hero,goal)){
+        moveToward(game.hero,goal,speed*dt);
+        return;
+    }
+    if(now>game.pursuitAt){
+        game.pursuit=routeTo(game.hero,goal);
+        game.pursuitAt=now+600;
+    }
+    const point=game.pursuit[0];
+    if(point){
+        if(distance(game.hero,point)<8)game.pursuit.shift();
+        else moveToward(game.hero,point,speed*dt);
+    }
+}
+// Boss life is measured in successful contacts, regardless of attack power.
+function strikeTarget(foe,power,twice=gameTime()<game.twinUntil){
+    if(foe.hp>0&&power>0)impactSound(foe.boss,twice&&(foe.boss?foe.hp>1:foe.hp>power));
+    for(let i=0;i<(twice?2:1)&&foe.hp>0;i++){
+        if(i)hitEffect(game.hero,{x:foe.x+12,y:foe.y-9},'#85faff');
+        if(!foe.boss){foe.hp-=power;continue;}
+        foe.hp--;foe.flashUntil=gameTime()+95;
+        const hit=foe.health-foe.hp,g=game,id=player.id;
+        // Serialize projectile and combo contacts, including both passes of a crescent.
+        foe.sync=foe.sync.then(async()=>{
+            while(foe.confirmed<hit&&game===g){
+                const result=await api('/stage/boss-hit',{player:id,run:g.run,hit:foe.confirmed+1});
+                foe.confirmed=result.hits;
+                g.bossHits=result.hits;
+            }
+        }).catch(error=>{
+            if(game===g&&!sessionError(error))notice('battle-status',error.message);
+        });
+    }
+}
+function addLoot(drop){
+    // Pick up the specialty weapon first, even with a full consumable bag.
+    if(drop.enemy<0)loot.unshift(drop);
+    else loot.push(drop);
+}
+function addWeaponDrop(g,bonus,enemy,area){
+    if(!bonus)return;
+    addLoot({...bonus,x:enemy.x,y:enemy.y,area,storedArea:area,run:g.run,pending:false,retry:0});
+    notice('battle-status',items[bonus.item].name+' 드롭 · 무기 위로 이동하면 무기고에 보관됩니다.');
+}
+function killCount(g){
+    return g.index+(g.index<g.stage.killGoal-1?(g.patrolKills%2)*(g.stage.patrolCredit??0):0);
+}
+async function recordPatrol(g,enemy,area){
+    if(game!==g)return;
+    const before=killCount(g);
+    const result=await api('/stage/patrol',{player:player.id,run:g.run,count:g.patrolKills+1,
+        respawn:enemy.respawn,point:{...storagePoint(enemy,g.scale),area}});
+    if(game!==g)return;
+    g.patrolKills=result.patrolKills;
+    g.index=result.progress;
+    player.experience=result.experience;
+    if(result.coin)coins.push({x:enemy.x+21,y:enemy.y+8,area,storedArea:area,enemy:result.enemy,value:result.coin});
+    if(before<g.stage.killGoal-1&&g.index===g.stage.killGoal-1){
+        unlockBossDoor(g);
+        notice('battle-status','일반 전투 클리어! '+bossLocation(g));
+    }else{
+        notice('battle-status',enemy.name+' 순찰 몹 처치'+(killCount(g)>before?' · 0.5마리 인정':'')+(result.coin?' · 300코인':''));
+    }
+    addWeaponDrop(g,result.weaponDrop,enemy,area);
+    hud();
+}
+async function defeat(enemy){
+    if(!game||game.fighting||game.enemy!==enemy)return;
+    if(enemy.patrol){
+        game.patrols=game.patrols.filter(foe=>foe!==enemy);
+        selectEnemy(null);
+        if(game.stage.patrolCredit){
+            // Area attacks can defeat several patrols and the main enemy in one frame.
+            const g=game,area=g.area;
+            g.patrolPending=g.patrolPending.then(()=>recordPatrol(g,enemy,area)).catch(e=>{
+                if(game===g&&!sessionError(e))notice('battle-status',e.message);
+            });
+        }else notice('battle-status',enemy.name+' 순찰 몹 처치');
+        return;
+    }
+    const thisGame=game;thisGame.fighting=true;
+    try{
+        if(enemy.boss){
+            await enemy.sync;
+            if(game!==thisGame)return;
+            if(enemy.confirmed<enemy.health)throw Error('타격 기록을 다시 확인하세요.');
+        }
+        await thisGame.patrolPending;
+        if(game!==thisGame)return;
+        const dropId=thisGame.index+thisGame.repeatKills;
+        const result=await api('/stage/defeat',{player:player.id,run:thisGame.run,enemy:dropId,boss:Boolean(enemy.boss),point:{...storagePoint(enemy,thisGame.scale),area:thisGame.area}});
+        if(game!==thisGame)return;
+        loot.push({x:enemy.x,y:enemy.y,area:thisGame.area,storedArea:thisGame.area,item:result.drop,enemy:dropId,run:thisGame.run,pending:false,retry:0});
+        coins.push({x:enemy.x+21,y:enemy.y+8,area:thisGame.area,storedArea:thisGame.area,enemy:dropId,value:result.coin});
+        alignDistrictDrops();
+        if(!enemy.boss)thisGame.roomKills++;
+        if(result.repeat)thisGame.repeatKills++;
+        else thisGame.index++;
+        thisGame.aim=0;thisGame.chain=null;
+        setPlayer(result.player);
+        thisGame.campaignEnemy=null;
+        selectEnemy(null);
+        if(result.repeat&&!enemy.boss){
+            selectEnemy(thisGame.patrols.find(foe=>foe.hp>0)??null);
+            notice('battle-status',enemy.name+' 처치 · Z키로 코인 줍기');
+            return;
+        }
+        if(result.cleared){
+            thisGame.bossStarted=false;thisGame.bossHits=0;
+            if(result.bossReward)bossPrize(result.bossReward,result.nextStage);
+            thisGame.patrols=[];
+            thisGame.clear=true;thisGame.nextStage=result.nextStage??null;
+            $('retry').hidden=false;
+            if(!thisGame.nextStage)notice('battle-status','10단계 최종 클리어! 잠시 후 일반 몹과 순찰 몹이 다시 등장합니다.');
+            if(thisGame.stage.portal){
+                $('retry').hidden=true;
+                // Reopen the central district at the existing outfit handover portal.
+                notice('battle-status','대장 격파 · 2단계 포털 홀로 자동 이동합니다.');
+                thisGame.portalReward=result.bossReward;
+                thisGame.returnPortal=true;
+            }else if(thisGame.nextStage){
+                notice('battle-status',enemy.name+' 격파 · 잠시 후 '+thisGame.nextStage+'단계로 이동합니다.');
+                thisGame.advanceAt=performance.now()+3500;
+                $('retry').hidden=true;
+            }
+        } else {
+            if(thisGame.index===thisGame.stage.killGoal-1){
+                unlockBossDoor(thisGame);
+                selectEnemy(thisGame.patrols.find(foe=>foe.hp>0)??null);
+                notice('battle-status','일반 전투 클리어! '+bossLocation(thisGame));
+                return;
+            }
+            thisGame.spawnAt=performance.now()+Math.min(result.spawnDelay??respawnMs,respawnMs);
+            notice('battle-status',enemy.name+' 처치 · 다음 몹은 0.5초 뒤 등장 · Z키로 코인 줍기');
+            addWeaponDrop(thisGame,result.weaponDrop,enemy,thisGame.area);
+        }
+    }catch(e){
+        enemy.hp=Math.max(1,enemy.hp);
+        if(!sessionError(e))notice('battle-status',e.message);
+    }finally{thisGame.fighting=false;if(thisGame===game&&thisGame.bossUnlocked)saveProgress(true);}
+}
+function canAttack(){
+    return game?.enemy?.hp>0&&!game.over&&!game.fighting;
+}
+function attack(now){
+    if(!canAttack()||game.motion||!game.chain)return;
+    const {pair,step,enemy}=game.chain;
+    if(enemy!==game.enemy){game.chain=null;return;}
+    const index=pair[step],base=COMBO[index];
+    const gap=distance(game.hero,enemy);
+    if(gap>base.range*game.reachScale)return;
+    const move={...base,length:base.length/attackSpeed};
+    game.face=enemy.x<game.hero.x?-1:1;
+    const reach=move.kick?(heroHeight+1)*heroScale*game.actorScale*.52:42;
+    const lunge=Math.min(move.kick?gap:move.step+31,Math.max(0,gap-reach))/Math.max(1,gap);
+    if(game.chain.single)game.kickStep=(KICKS.indexOf(index)+1)%KICKS.length;
+    game.motion={view:attackView(game.hero,enemy),face:game.face,index,move,enemy,twin:now<game.twinUntil,single:game.chain.single,hitNumber:game.chain.step,start:now,hit:false,lungeX:(enemy.x-game.hero.x)*lunge,lungeY:(enemy.y-game.hero.y)*lunge};
+}
+function useAttackKey(jump=false){
+    if(player?.equipped)return weaponAttack(gameTime(),jump);
+    queueKick(game?.kickStep??0);
+}
+function queueKick(slot){
+    if(!game||!player||player.equipped||game.over||game.motion||game.fighting||busy||menuOpen())return;
+    const enemy=livingEnemies().sort((a,b)=>distance(game.hero,a)-distance(game.hero,b))[0];
+    if(!enemy){notice('battle-status','발차기를 사용할 대상이 없습니다.');return;}
+    selectEnemy(enemy);
+    game.target=null;game.path=[];game.aim=0;
+    game.chain={pair:[KICKS[slot]],step:0,enemy,single:true};
+    notice('battle-status',COMBO[KICKS[slot]].name);
+}
+function queueAttack(enemy){
+    if(!enemy||game.over||game.fighting||enemy.hp<=0)return;
+    if(game.motion&&game.enemy!==enemy)return;
+    selectEnemy(enemy);
+    game.target=null;
+    game.path=[];
+    game.aim=Math.min(COMBO.length,game.aim+1);
+}
+function settleAttack(now){
+    const motion=game.motion;
+    if(!motion)return;
+    const part=(now-motion.start)/motion.move.length;
+    if(motion.spin)return settleSpin(motion,part);
+    if(motion.special)return settleSpecial(motion,part);
+    if(motion.weapon){
+        if(motion.archer&&!motion.air&&!motion.flying){
+            motion.moving=game.hero.walking||!!game.target||[...inputs].some(k=>/^(w|a|s|d|arrow.+)$/.test(k));
+            motion.running=game.target?.mode==='run'||(now<game.speedUntil&&game.speedBoost===1);
+        }
+        for(const shot of motion.echo?[motion,motion.echo]:[motion]){
+            resolveWeapon(shot,now,shot===motion&&motion.twin&&!motion.echo);
+        }
+        if(part>=1)game.motion=null;
+        return;
+    }
+    if(!motion.hit&&part>=motion.move.impact){
+        motion.hit=true;
+        if(motion.enemy===game.enemy&&canAttack()&&distance(game.hero,motion.enemy)<=(motion.move.range+19)*game.reachScale){
+            strikeTarget(motion.enemy,Math.round(motion.move.damage*game.stats.attack/22),motion.twin);
+            hitEffect(game.hero,motion.enemy,motion.move.color);
+            if(motion.enemy.hp<=0)defeat(motion.enemy);
+        }
+    }
+    if(part>=1){
+        game.motion=null;
+        if(game.chain?.enemy===motion.enemy){
+            game.chain.step++;
+            if(game.chain.step>=game.chain.pair.length||motion.enemy.hp<=0)game.chain=null;
+        }
+    }
+}
+function resolveWeapon(motion,now,twice){
+    const part=(now-motion.start)/motion.move.length;
+    const launch=motion.bow||motion.moon||motion.bolt;
+    const sword=player.role==='assault'&&motion.row===1;
+    const soundAt=sword ? .27 : launch ? motion.release : motion.move.impact-.21;
+    if(!motion.sounded&&part>=soundAt){
+        motion.sounded=true;
+        if(sword)swordWind(motion.step,motion.move.length*.50/(1000*gameSpeed),motion.face);
+        else weaponSound(motion,player.role);
+    }
+    if(!motion.origin&&(motion.bow||motion.moon||motion.bolt)){
+        motion.view=attackView(game.hero,motion.enemy);
+        motion.face=motion.enemy.x<game.hero.x?-1:1;
+    }
+    if(!motion.origin&&motion.flying)aimFlyingBow(motion,game.hero,enemyHeight(motion.enemy));
+    if((motion.moon||motion.bow||motion.bolt)&&!motion.origin&&part>=motion.release){
+        releaseShot(motion,game.hero,enemyHeight(motion.enemy));
+        if(motion===game.motion.echo){
+            motion.origin.y-=7;motion.contact.y-=7;
+        }
+    }
+    // Process both crossings even when a slow frame spans both hit times.
+    const enemy=motion.enemy;
+    for(const pass of (motion.moon?['hit','returnHit']:['hit'])){
+        if(motion[pass]||part<(pass==='hit'?motion.move.impact:motion.returnImpact))continue;
+        motion[pass]=true;
+        if(motion.closeMoon&&(distance(game.hero,enemy)>closeMoonRange(motion.height)||!canTravel(game.hero,enemy)))continue;
+        if(enemy===game.enemy&&canAttack()&&onShotPath(motion,enemyHeight(enemy))){
+            strikeTarget(enemy,motion.damage,twice);
+            if(motion.id==='w2')enemy.mark=now+3000;
+            if(motion.id==='w4'&&enemy.hp>0&&!enemy.boss){
+                const gap=Math.max(1,distance(game.hero,enemy));
+                walk(enemy,18*(enemy.x-game.hero.x)/gap,18*(enemy.y-game.hero.y)/gap);
+            }
+            hitEffect(game.hero,enemy,motion.move.color);
+            if(enemy.hp<=0)defeat(enemy);
+        }
+    }
+}
+function weaponReach(id){
+    const item=items[id];
+    if(player.role==='control'&&weaponRow(id,item)===4)
+        return closeMoonRange((heroHeight+1)*heroScale*game.actorScale);
+    return weaponProfile(id,item.kind).range*game.reachScale;
+}
+async function weaponAttack(now,jump=false){
+    if(busy||game?.aimStep||!canAttack()||!player.equipped||game.motion||now<game.skillAt)return;
+    const enemy=game.enemy,tool=weaponProfile(player.equipped,items[player.equipped].kind);
+    if(distance(game.hero,enemy)>weaponReach(player.equipped)||!canTravel(game.hero,enemy)){notice('battle-status','장착한 무기의 사거리 안으로 이동하세요.');return;}
+    const id=player.equipped,weapon=items[id];
+    const running=game.target?.mode==='run'||(now<game.speedUntil&&game.speedBoost===1);
+    const moving=game.hero.walking||!!game.target||[...inputs].some(key=>/^(w|a|s|d|arrow.+)$/.test(key));
+    const damage=await weaponDamage(id,weapon);
+    if(damage==null||!game||game.over)return;
+    const melee=id==='w4'||weapon.kind?.includes('근접');
+    const charged=game.quickCharge&&(player.equipped==='w5'||weapon.kind==='중격');
+    const haste=now<game.fastUntil?game.fastBoost:0;
+    const delay=Math.max(haste,charged ? .30:0,melee&&now<game.meleeFastUntil ? .20:0);
+    if(charged)game.quickCharge=false;
+    game.skillAt=now+tool.cooldown*2*(1-delay)/weaponAttackSpeed;
+    const animated=weaponMotion(game,id,weapon,enemy,gameTime(),damage,running,moving,jump,
+        (heroHeight+1)*heroScale*game.actorScale,enemyHeight(enemy),player.role);
+    animated.id=id;
+    animated.grade=weapon.grade??1;
+    animated.move.length/=weaponAttackSpeed;
+    animated.twin=now<game.twinUntil;
+    if(animated.twin&&!animated.closeMoon&&(animated.moon||animated.bow||animated.bolt)){
+        const lag=.24;
+        animated.echo={...animated,twin:false,start:animated.start+animated.move.length*lag,
+            move:{...animated.move,length:animated.move.length*(1-lag),color:'#70faff'}};
+    }
+    game.motion=animated;game.face=animated.face;game.aim=0;game.chain=null;
+    if(!animated.bow){game.target=null;game.path=[];}
+}
+// One use per activation, including the final attack of a worn-out weapon.
+async function weaponDamage(id,weapon){
+    const now=gameTime();
+    let damage=weapon.damage;
+    if(weapon.affinity){
+        const current=game;
+        busy=true;current.fighting=true;
+        try{
+            const result=await api('/inventory/strike',{player:player.id,run:game.run,item:player.equipped});
+            if(current!==game)return;
+            setPlayer(result.player);
+            damage=result.damage;
+            if(result.broken)notice('battle-status',weapon.name+' 내구도 소진 · '+(player.equipped?'다음 무기 장착':'새 무기를 장착하세요.'));
+        }catch(e){
+            if(!sessionError(e))notice('battle-status',e.message);
+            return;
+        }finally{busy=false;current.fighting=false;}
+    }
+    const melee=id==='w4'||weapon.kind?.includes('근접');
+    const boost=Math.max(now<game.dmgUntil?game.dmgBoost:0,melee&&now<game.meleeDmgUntil ? .15:0);
+    return damage*(1+boost);
+}
+function armorProtection(id){
+    const armor=items[id];
+    if(armor?.category!=='방어')return 0;
+    const grade=armor.grade??1;
+    if(id.endsWith('d1'))return [10,20,25,30,35][grade-1];
+    if(id==='d3')return 5;
+    return 5+(grade-1)*2;
+}
+function damageMultiplier(defense,armor){
+    return Object.values(armor).reduce((factor,id)=>factor*(1-armorProtection(id)/100),1-defense/100);
+}
+function totalDefense(defense){
+    return Math.round(10000*(1-damageMultiplier(defense,player.armor)))/100;
+}
+function damage(value,now){
+    if(game.flying)return;
+    let taken=value*damageMultiplier(game.stats.defense,player.armor);
+    if(now<game.guardUntil)taken*=1-(game.guardReduction??.10);
+    if(now<game.shieldUntil&&game.shield>0){
+        const absorbed=Math.min(taken,game.shield);
+        game.shield-=absorbed;taken-=absorbed;
+    }
+    if(taken>=game.hp&&now<game.reviveUntil){
+        game.reviveUntil=0;game.hp=game.stats.hp*.15;notice('battle-status','균열 심장 영약이 발동했습니다.');return;
+    }
+    game.hp=Math.max(0,game.hp-taken);
+    if(game.hp<=0){
+        game.over=true;game.restartAt=performance.now()+1200;
+        inputs.clear();closeDialogs();
+        notice('battle-status','체력이 소진되었습니다. 시작 지점에서 다시 시작합니다.');
+        saveProgress(true);
+    }
+}
+function updateEnemy(foe,hero,now,dt){
+    if(game.flying||now<foe.stun||now<foe.stopUntil)return;
+    const gap=distance(hero,foe);
+    if(foe.motion){
+        const swing=foe.motion,progress=(now-swing.start)/swing.length;
+        if(!swing.hit&&progress>=enemyImpact){
+            swing.hit=true;
+            const facing=(hero.x-foe.x)*swing.dx+(hero.y-foe.y)*swing.dy;
+            const dodging=game.motion?.triple&&game.stage.number>=2;
+            if(!dodging&&gap<=foe.range+8*enemyRangeScale&&(gap<20*enemyRangeScale||facing>=0)){
+                hitEffect(foe,hero,'#ee776c');
+                combatMusic(foe.boss);
+                damage(foe.damage,now);
+                if(foe.effect==='slow'&&!game.over&&now>=Math.max(game.immuneUntil,game.frostUntil,game.anchorUntil))
+                    game.slowUntil=now+(player.armor.arms==='d4'?2208:2400)*(now<game.resistUntil?1-game.slowResist:1);
+                if(foe.effect==='burn'&&!game.over&&now>=game.immuneUntil){game.burnUntil=now+3200;game.burnAt=now+1000;}
+            }
+        }
+        if(progress>=1)foe.motion=null;
+        return;
+    }
+    if(!foe.boss&&distance(hero,foe.home)>=230)return;
+    if(Math.abs(hero.x-foe.x)>1)foe.face=hero.x<foe.x?-1:1;
+    if(gap>foe.range-8*enemyRangeScale){
+        let target=hero;
+        if(!canTravel(foe,hero)){
+            if(now>=(foe.routeAt??0)){
+                foe.route=routeTo(foe,hero);
+                foe.routeAt=now+400;
+            }
+            if(foe.route.length&&distance(foe,foe.route[0])<5)foe.route.shift();
+            target=foe.route[0];
+        }
+        if(target)moveToward(foe,target,(now<foe.slow?26:foe.speed)*dt);
+    }
+    if(gap<=foe.range&&now>=foe.attackAt&&canTravel(foe,hero)){
+        const norm=Math.max(1,gap);
+        foe.motion={start:now,length:foe.boss?950:750,hit:false,dx:(hero.x-foe.x)/norm,dy:(hero.y-foe.y)/norm};
+        foe.attackAt=now+foe.interval;
+    }
+}
+async function collect(drop,now){
+    if(busy||drop.pending||drop.retry>now)return;
+    const thisGame=game;
+    busy=true;drop.pending=true;
+    try{
+        const result=await api('/stage/collect',{player:player.id,run:drop.run,enemy:drop.enemy,area:drop.storedArea});
+        if(game!==thisGame)return;
+        loot.splice(loot.indexOf(drop),1);
+        setPlayer(result.player);
+        const action=gear(drop.item)?' · 무기고 보관':' · 보관함 보관';
+        notice('battle-status',items[drop.item].name+' 획득'+action);
+    }catch(e){drop.retry=now+1800;if(!sessionError(e))notice('battle-status',e.message);}
+    finally{busy=false;drop.pending=false;}
+}
+async function pickupCoins(){
+    if(!game||game.over||menuOpen())return;
+    const current=game;
+    if(busy||current.fighting){current.coinQueued=true;return;}
+    current.coinQueued=false;
+    current.coinPulse=gameTime()+430;
+    const nearby=coins.filter(coin=>coin.area===current.area&&distance(current.hero,coin)<=COIN_RADIUS);
+    if(!nearby.length){notice('battle-status','주변에 주울 코인이 없습니다.');return;}
+    busy=true;
+    let gained=0,count=0;
+    try{
+        for(const area of new Set(nearby.map(coin=>coin.storedArea))){
+            const enemies=nearby.filter(coin=>coin.storedArea===area).map(coin=>coin.enemy);
+            const result=await api('/stage/coins',{player:player.id,run:current.run,area,enemies});
+            if(game!==current)return;
+            const collected=new Set(result.claimed);
+            for(let i=coins.length-1;i>=0;i--)if(collected.has(coins[i].enemy))coins.splice(i,1);
+            setPlayer(result.player);gained+=result.gained;count+=result.claimed.length;
+        }
+        notice('battle-status',gained.toLocaleString('ko-KR')+'코인 획득 · '+count+'개');
+    }catch(error){if(!sessionError(error))notice('battle-status',error.message);}
+    finally{busy=false;if(game===current&&gained>0)coinSound(count);}
+}
+function updateResources(g,now){
+    // Use the same clock as cooldowns, including time spent in the inventory.
+    const elapsed=Math.max(0,now-g.resourceAt);
+    const healing=Math.max(0,Math.min(now,g.regenUntil)-g.resourceAt);
+    g.resourceAt=Math.max(g.resourceAt,now);
+    g.mp=Math.min(g.stats.mp,g.mp+elapsed*g.stats.regen/(1000*gameSpeed));
+    if(healing){
+        heal(g.stats.hp*.36*healing/(6000*gameSpeed),now);
+        if($('inventory-panel').open)$('inventory-hp').value=g.hp;
+    }
+}
+function update(now,dt){
+    if(!game)return;
+    if(game.flying&&(game.over||!canFly()||performance.now()>=game.flightUntil)){
+        land(game);
+        if(!game.over)notice('battle-status','비행 종료 · 자동 착지');
+    }
+    game.hero.walking=false;
+    for(const foe of livingEnemies())foe.walking=false;
+    if(game.over){
+        if(game.restartAt&&performance.now()>=game.restartAt&&!busy){
+            const ended=game;
+            ended.restartAt=0;
+            start(true).then(()=>{if(game===ended)$('retry').hidden=false;});
+        }
+        return;
+    }
+    if(me?.playUntil&&Date.now()/1000>=me.playUntil){
+        sessionError(Object.assign(new Error('미성년자 이용 시간이 끝났습니다.'),{status:403}));
+        return;
+    }
+    const g=game,h=g.hero;
+    if(g.returnPortal){if(!busy)start(false,false,false);return;}
+    if(g.advanceAt&&performance.now()>=g.advanceAt&&!busy){
+        if(g.stage.portal&&$('portal-panel').open){$('portal-enter').click();return;}
+        if(!menuOpen()){g.advanceAt=0;travelStage(1);return;}
+    }
+    if(g.spawnAt&&performance.now()>=g.spawnAt){
+        g.spawnAt=0;
+        spawnEnemy();
+        if((g.clear||g.bossUnlocked)&&g.campaignEnemy&&!g.campaignEnemy.boss){
+            spawnRoomPatrols(true);
+            notice('battle-status','일반 몹과 순찰 몹이 다른 위치에 다시 나타났습니다.');
+        }else if(g.campaignEnemy?.boss)notice('battle-status',areaName(g.area)+' · '+g.campaignEnemy.name+'에게 '+g.campaignEnemy.health+'타를 적중시키세요.');
+        else if(g.campaignEnemy)notice('battle-status',g.campaignEnemy.name+' 등장 · 미니맵 또는 다음 몹 위치 버튼으로 확인하세요.');
+    }
+    updateResources(g,now);
+    if(g.potion)updateStopPotion(g,now);
+    if(menuOpen()||g.stepping)return;
+    if(g.burrow){
+        if(now-g.burrow.start<burrowDuration)return;
+        const target=g.burrow.target;
+        g.burrow=null;
+        ambushOnExit(g,target,now);
+        return;
+    }
+    settleAttack(now);
+    if(g.pendingBurrow){
+        if(g.over||g.area!==g.pendingBurrow.area||performance.now()>g.pendingBurrow.until){
+            g.pendingBurrow=null;
+            notice('battle-status','지하 기습 예약이 취소되었습니다.');
+        }else if(!g.motion&&!g.fighting&&!busy){
+            burrowAttack(false);
+            if(g.stepping)return;
+        }
+    }
+    let dx=Number(inputs.has('d')||inputs.has('arrowright'))-Number(inputs.has('a')||inputs.has('arrowleft'));
+    let dy=Number(inputs.has('s')||inputs.has('arrowdown'))-Number(inputs.has('w')||inputs.has('arrowup'));
+    if(!g.enemy&&inputs.has(' ')){
+        const nearby=livingEnemies().sort((a,b)=>distance(h,a)-distance(h,b))[0];
+        if(nearby)selectEnemy(nearby);
+    }
+    const speed=180*(now<g.speedUntil ? 1+g.speedBoost : 1)*(now<g.slowUntil ? .68 : 1);
+    const canMove=!g.aimStep&&(!g.motion||g.motion.bow);
+    if(canMove&&(dx||dy)){
+        const length=Math.hypot(dx,dy);
+        if(dx)g.face=dx<0?-1:1;
+        walk(h,dx*speed*dt/length,dy*speed*dt/length);g.target=null;g.path=[];g.aim=0;g.chain=null;
+    }else if(!g.motion&&(g.aim||g.chain||inputs.has(' '))&&canAttack()){
+        if(player.equipped){
+            if(distance(h,g.enemy)>weaponReach(player.equipped)||!canTravel(h,g.enemy))
+                followRoute(now,dt,speed,g.enemy);
+            else if(!busy&&now>=g.skillAt)weaponAttack(now);
+        }else{
+            if(!g.chain){
+                g.chain={pair:randomAttackPair(),step:0,enemy:g.enemy};
+                g.aim=Math.max(0,g.aim-1);
+            }
+            if(distance(h,g.enemy)>(COMBO[g.chain.pair[g.chain.step]].range-9)*g.reachScale||!canTravel(h,g.enemy))
+                followRoute(now,dt,speed,g.enemy);
+            else attack(now);
+        }
+    }else if(canMove&&g.target){
+        const point=g.path[0];
+        if(point&&distance(h,point)<9&&(!g.path[1]||g.scale===1||canTravel(h,g.path[1])))g.path.shift();
+        if(g.path.length){
+            const next=g.path[0];
+            if(Math.abs(next.x-h.x)>4)g.face=next.x<h.x?-1:1;
+            moveToward(h,next,speed*dt*(['run','boss'].includes(g.target.mode)?1.6:1));
+        }else{
+            const mode=g.target.mode;
+            if(g.target.room==null&&(mode!=='boss'||!g.district.gates.some(gate=>distance(h,gate)<=24)))g.target=null;
+            if(menuOpen())return;
+        }
+    }
+    updatePatrols(now);
+    if(g.scale>1){
+        const near=g.district.gates.find(gate=>distance(h,gate)<380);
+        if(near)loadDistrictArtwork(districtIllustration(g.stage,near.to).image);
+    }
+    const nearbyGate=g.district.gates.find(gate=>(!gate.mapOnly||g.target?.room===gate.to)&&distance(h,gate)<=24);
+    if(g.entryGate!==null&&!g.district.gates.some(gate=>gate.to===g.entryGate&&distance(h,gate)<=35))g.entryGate=null;
+    const passing=g.district.field&&g.target&&nearbyGate&&distance(nearbyGate,g.target)>30;
+    if(!passing&&!g.motion?.spin&&!g.motion?.weapon&&!g.motion?.special&&nearbyGate&&nearbyGate.to!==g.entryGate&&!g.fighting&&!busy){crossDistrict(nearbyGate);return;}
+    for(const foe of livingEnemies()){
+        if(g.over)break;
+        if(!g.fighting)updateEnemy(foe,h,now,dt);
+    }
+    if(!g.area&&g.clear&&g.stage.portal){
+        const portal=g.portal;
+        if(distance(h,portal)>portal.radius)g.portalVisited=false;
+        else if(!g.portalVisited&&!busy){
+            showPortal();
+            return;
+        }
+    }
+    if(!g.advanceAt&&!g.fighting&&now<g.burnUntil&&now>=g.burnAt){
+        g.burnAt=now+1000;damage(now<g.resistUntil?1.8:2,now);
+    }
+    if(!g.over){
+        if(g.coinQueued&&!busy&&!g.fighting){pickupCoins();return;}
+        const drop=loot.find(l=>l.area===g.area&&!l.pending&&l.retry<=now&&distance(l,h)<41*(now<g.rangeUntil?1+g.rangeBoost:1));
+        if(drop)collect(drop,now);
+    }
+}
+function drawImage(key,x,y,w,h){
+    if(items[key]?.category==='무기'){
+        const tile=weaponTexture(key,items[key]);
+        if(tile)ctx.drawImage(tile,x,y,w,h);
+        return;
+    }
+    const file=image(key);
+    if(file.complete&&file.naturalWidth)ctx.drawImage(file,x,y,w,h);
+}
+function drawMap(x,y,w,h){
+    const artwork=game.district.image;
+    if(artwork?.complete&&artwork.naturalWidth)ctx.drawImage(artwork,x,y,w,h);
+    else if(districtMap)ctx.drawImage(districtMap,x,y,w,h);
+    else{ctx.fillStyle='#2d2435';ctx.fillRect(x,y,w,h);}
+}
+function sprite(key,actor,height,now,shade,visual={}){
+    const file=visual.outfit??clearFloor(key,image(key));
+    const sourceWidth=file.naturalWidth??file.width,sourceHeight=file.naturalHeight??file.height;
+    const ratio=sourceWidth&&sourceHeight?sourceWidth/sourceHeight:.64;
+    const width=height*ratio;
+    const altitude=visual.rig?.altitude??0;
+    const shadow=1-.36*altitude;
+    ctx.save();ctx.globalAlpha*=1-.55*altitude;
+    ctx.fillStyle='#120d1c78';ctx.beginPath();ctx.ellipse(actor.x,actor.y,Math.max(4,width*.33)*shadow,height*.08*shadow,0,0,Math.PI*2);ctx.fill();
+    ctx.restore();
+    if(shade){ctx.strokeStyle=shade;ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(actor.x,actor.y,height*.33,height*.11,0,0,Math.PI*2);ctx.stroke();}
+    ctx.save();
+    const ground={x:actor.x+(visual.x??0),y:actor.y+(visual.y??0)};
+    const feet=canTravel(actor,ground)?ground:actor;
+    ctx.translate(feet.x,feet.y-(visual.lift??0));
+    if(visual.role)drawRisingLight(ctx,actor,height,false);
+    if(visual.role)visual.head={x:feet.x,y:feet.y-(visual.lift??0)-height};
+    if(visual.gait){
+        const body=()=>drawGait(ctx,actor,visual,height,visual.role?game.formStage:game.stage.number);
+        const drawn=visual.held?drawHeld(ctx,visual.held,items[visual.held],visual,actor,height,game.formStage,body):body();
+        if(drawn){ctx.restore();return;}
+    }
+    if(visual.hidden){ctx.restore();return;}
+    if(visual.rig&&sourceHeight){
+        ctx.save();ctx.scale(height/100,height/100);ctx.translate(0,-100);
+        const drawn=drawRig(ctx,file,visual.role,game.formStage,visual.rig,visual.fraction,actor.stride??0);
+        ctx.restore();
+        if(drawn){ctx.restore();return;}
+    }
+    if(visual.axial&&sourceHeight){
+        const m=visual.axial;
+        const heading=m.view==='front'?0:4;
+        const gait=m.running?'run':'walk';
+        const stride=m.moving?(actor.stride??0)*100/height:0;
+        const body=()=>drawGait(ctx,{heading,stride},{role:visual.role,gait},100,game.formStage);
+        ctx.save();ctx.scale(height/100,height/100);ctx.translate(0,-100);
+        drawAxialAttack(ctx,m,visual.fraction,visual.role,body);
+        ctx.restore();ctx.restore();return;
+    }
+    if(visual.pose&&sourceHeight){
+        ctx.scale(visual.face*height/100,height/100);
+        ctx.translate(0,-100);
+        drawCombatPose(ctx,file,visual.role,visual.pose,visual.fraction,actor.stride??0);
+        ctx.restore();return;
+    }
+    ctx.scale(visual.face??1,1);
+    const hovering=!visual.role&&[3,8,10].includes(actor.art);
+    const drift=hovering&&visual.gait?height*.035*Math.sin(now*.008):0;
+    if(sourceWidth&&sourceHeight){
+        const body=()=>ctx.drawImage(file,-width/2,-height+drift,width,height);
+        if(visual.held)drawHeld(ctx,visual.held,items[visual.held],{role:visual.role,face:1},actor,height,game.formStage,body);
+        else body();
+    }
+    ctx.restore();
+}
+function drawBurrow(g,now){
+    const point=burrowPosition(g,now),{x,y,t}=point;
+    const height=heroHeight*heroScale*g.actorScale;
+    const depth=t<.25?(t*4)**2:t<.75?1:((1-t)*4)**2;
+    ctx.save();
+    for(let i=7;i>=0;i--){
+        const p=burrowPosition(g,now-i*15);
+        const r=height*(.42-i*.04);
+        ctx.globalAlpha=1-i*.12;
+        ctx.fillStyle='#1b102b';ctx.strokeStyle=i?'#b273e2':'#f0c3ff';
+        ctx.lineWidth=i?1:2;
+        ctx.beginPath();ctx.ellipse(p.x,p.y,r,r*.34,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+    }
+    if(depth<1){
+        ctx.save();
+        ctx.beginPath();ctx.rect(x-height,y-height*2,height*2,height*2);ctx.clip();
+        sprite('hero-control',point,height,now,null,{role:'control',face:g.face,
+            outfit:g.outfit,held:player.equipped,lift:-height*depth});
+        ctx.restore();
+    }
+    // Shards rise from the moving fissure, then fan outward at the exit.
+    for(let i=0;i<14;i++){
+        const a=i*2.4,phase=t>.75?(t-.75)*4:(t*5+i*.31)%1;
+        const size=height*(t>.75?.12:.06);
+        const dx=Math.cos(a)*height*(.28+phase*.42);
+        const dy=Math.sin(a)*height*.12-height*Math.sin(phase*Math.PI)*(t>.75?.54:.19);
+        ctx.fillStyle=i%2?'#eac8ff':'#9655d5';
+        ctx.beginPath();ctx.moveTo(x+dx,y+dy-size*2);
+        ctx.lineTo(x+dx-size*.55,y+dy);ctx.lineTo(x+dx,y+dy+size);
+        ctx.lineTo(x+dx+size*.55,y+dy);ctx.closePath();ctx.fill();
+    }
+    ctx.restore();
+    return {x,y:y-height*(1-depth*.65)};
+}
+function draw(now){
+    // Limit the backing store on high-DPI phones and ultrawide screens.
+    const terrain=game?.district.illustration?.terrain;
+    const density=terrain?Math.max(1,window.devicePixelRatio||1):Math.max(2,window.devicePixelRatio||1);
+    const resolution=Math.min(Math.sqrt((terrain?3500000:8300000)/(viewWidth*viewHeight)),
+        Math.max(1,Math.min(3,field.clientWidth/viewWidth*density)));
+    const width=Math.round(viewWidth*resolution),height=Math.round(viewHeight*resolution);
+    if(field.width!==width||field.height!==height){field.width=width;field.height=height;}
+    ctx.setTransform(width/viewWidth,0,0,height/viewHeight,0,0);
+    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality=terrain?'low':'high';
+    ctx.fillStyle='#21192b';ctx.fillRect(0,0,viewWidth,viewHeight);
+    if(!game||!player)return;
+    const g=game;
+    ctx.save();ctx.scale(cameraZoom,cameraZoom);ctx.translate(-g.camera.x,-g.camera.y);
+    const visible=p=>p.x>g.camera.x-90&&p.y>g.camera.y-90&&p.x<g.camera.x+cameraWidth+90&&p.y<g.camera.y+cameraHeight+100;
+    const actors=[g.hero,...livingEnemies()];
+    if(g.district.field&&performance.now()-g.nearbyAt<6000){
+        for(const peer of g.nearby){
+            const dx=peer.target.x-peer.x,dy=peer.target.y-peer.y;
+            peer.walking=Math.hypot(dx,dy)>1;
+            if(peer.walking){recordStep(peer,dx*.08,dy*.08);peer.x+=dx*.08;peer.y+=dy*.08;}
+            if(visible(peer))actors.push(peer);
+        }
+    }
+    actors.sort((a,b)=>a.y-b.y);
+    if(g.scale>1){
+        drawTerrain(ctx,g.district,g.camera,cameraWidth,cameraHeight,g.scale);
+        revealMarket(ctx,g.district,actors,g.scale);
+    }else drawMap(0,0,WORLD.width,WORLD.height);
+    ctx.fillStyle='#15102435';ctx.fillRect(g.camera.x,g.camera.y,cameraWidth,cameraHeight);
+    if(!g.area){
+        groundMarker(camp,'숙영지 · 무기고','#ecd38c');
+        groundMarker(shop,'매장','#97f0b9');
+    }
+    drawAtmosphere(ctx,g,now,cameraWidth,cameraHeight);
+    for(const gate of g.district.gates){
+        if(gate.mapOnly&&g.target?.room!==gate.to)continue;
+        if(gate.x<g.camera.x-100||gate.x>g.camera.x+cameraWidth+100||
+           gate.y<g.camera.y-40||gate.y>g.camera.y+cameraHeight+135)continue;
+        const title=gate.bossDoor?'♛ 대장 · '+areaName(gate.to):gate.to===0?'귀환 · '+areaName(0):areaName(gate.to)+(g.stage.number===1?' 구역':'');
+        if(gate.bossDoor){
+            ctx.save();ctx.shadowColor='#ffb32d';ctx.shadowBlur=14;
+            ctx.strokeStyle='#ffda69';ctx.lineWidth=3;
+            ctx.beginPath();ctx.ellipse(gate.x,gate.y,50,16,0,0,Math.PI*2);ctx.stroke();
+        }
+        drawTower(ctx,gate,gate.bossDoor?3:g.stage.number,now,title);
+        if(gate.bossDoor)ctx.restore();
+    }
+    if(!g.area&&g.clear&&g.stage.portal){
+        const {x,y,radius}=g.portal;
+        ctx.save();ctx.shadowColor='#ac9aff';ctx.shadowBlur=13;
+        ctx.strokeStyle='#d5c3ff';ctx.lineWidth=2;ctx.fillStyle='#7658be66';
+        ctx.beginPath();ctx.ellipse(x,y-15,radius*.64,radius,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+        ctx.restore();nameTag('2단계 포털 홀',x,y-41,'#e2d5ff');
+    }
+    if(now<g.coinPulse){
+        ctx.save();ctx.globalAlpha=(g.coinPulse-now)/430;ctx.lineWidth=2;ctx.strokeStyle='#f5c76c';
+        ctx.beginPath();ctx.arc(g.hero.x,g.hero.y,COIN_RADIUS,0,Math.PI*2);ctx.stroke();ctx.restore();
+    }
+    if(g.target){ctx.strokeStyle='#efe49ae0';ctx.beginPath();ctx.ellipse(g.target.x,g.target.y,8,4,0,0,Math.PI*2);ctx.stroke();}
+    for(const drop of loot){
+        if(drop.area!==g.area||!visible(drop))continue;
+        const wobble=Math.sin(now*.004+drop.x)*3;
+        if(drop.enemy<0){
+            ctx.save();
+            ctx.shadowColor='#ffc453';ctx.shadowBlur=10;
+            ctx.fillStyle='#44250aeb';ctx.strokeStyle='#ffda82';ctx.lineWidth=1.5;
+            ctx.beginPath();ctx.arc(drop.x,drop.y-55+wobble,19,0,Math.PI*2);ctx.fill();ctx.stroke();
+            ctx.shadowBlur=0;
+            drawImage(drop.item,drop.x-16,drop.y-71+wobble,32,32);
+            ctx.restore();
+            continue;
+        }
+        ctx.fillStyle=items[drop.item].category==='무기'?'#fac76bd5':'#93f1cbd5';
+        ctx.beginPath();ctx.ellipse(drop.x,drop.y-10+wobble,12,7,0,0,Math.PI*2);ctx.fill();
+        drawImage(drop.item,drop.x-14,drop.y-35+wobble,28,28);
+    }
+    for(const coin of coins){
+        if(coin.area!==g.area||!visible(coin))continue;
+        const y=coin.y-8+Math.sin(now*.006+coin.x)*2;
+        ctx.save();ctx.shadowColor='#ffcb58';ctx.shadowBlur=6;
+        ctx.fillStyle='#e9a635';ctx.strokeStyle='#ffe593';ctx.lineWidth=.65;
+        ctx.beginPath();ctx.ellipse(coin.x,y,2.5,3,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+        ctx.shadowBlur=0;ctx.textAlign='center';ctx.fillStyle='#55301b';ctx.font='bold 4.6px system-ui';
+        ctx.textBaseline='middle';ctx.fillText('C',coin.x,y+.15);
+        ctx.textBaseline='alphabetic';ctx.fillStyle='#ffe5a3';ctx.font='bold 8px system-ui';
+        ctx.fillText(String(coin.value),coin.x,y-9);ctx.restore();
+    }
+    let heroHead;
+    if(g.aimStep){
+        ctx.save();ctx.strokeStyle=player.role==='control'?'#dfabff':'#88ffd9';
+        ctx.fillStyle='#83ffcd19';ctx.lineWidth=2;ctx.setLineDash([7,5]);
+        ctx.beginPath();ctx.arc(g.hero.x,g.hero.y,player.step.radius*g.scale,0,Math.PI*2);
+        ctx.fill();ctx.stroke();ctx.restore();
+    }
+    const heroDraw=()=>{
+        const motion=g.motion;
+        if(g.burrow){
+            heroHead=drawBurrow(g,now);
+            return;
+        }
+        const visual={face:g.face,x:0,y:0,outfit:g.outfit};
+        let key='hero-'+player.role;
+        if(motion?.spin){
+            const t=clamp((now-motion.start)/motion.move.length,0,1);
+            const height=(heroHeight+1)*heroScale*g.actorScale;
+            visual.rig=spinVisual(motion,t,spinTurns,height);
+            visual.lift=visual.rig.lift;
+            visual.fraction=visual.rig.drawPhase;
+            if(motion.orbit)drawMoonOrbit(ctx,g.hero,motion,now,spinTurns,false);
+            else drawSpinArc(ctx,g.hero,visual.rig,t,false);
+        }else if(motion?.weapon){
+            visual.pose=motion;
+            visual.face=motion.face;
+            visual.fraction=clamp((now-motion.start)/motion.move.length,0,1);
+            Object.assign(visual,poseOffset(motion,visual.fraction));
+        }else if(motion?.burst){
+            visual.rig=motion.pose;
+            visual.fraction=clamp((now-motion.start)/motion.interval,0,3)%1;
+        }else if(motion?.triple){
+            const t=clamp((now-motion.start)/motion.move.length,0,1)*3;
+            const i=Math.min(2,Math.floor(t)),phase=t-i,index=seraelKicks[i],move=COMBO[index];
+            const contact=phase<move.impact?phase/move.impact:(1-phase)/(1-move.impact);
+            const approach=i===0&&phase<move.impact||i===2&&phase>move.impact;
+            const travel=approach?Math.sin(contact*Math.PI/2):.90+.10*contact;
+            visual.pose={...motion,index,move};visual.fraction=phase;
+            visual.x=motion.lungeX*travel;visual.y=motion.lungeY*travel;
+            visual.lift=motion.move.lift*(1-contact)*(approach?Math.sin(contact*Math.PI):.56);
+        }else if(motion?.move.kick){
+            const fraction=clamp((now-motion.start)/motion.move.length,0,1);
+            const peak=motion.move.impact;
+            const travel=fraction<peak?fraction/peak:(1-fraction)/(1-peak);
+            const lunge=travel*travel*(3-2*travel);
+            visual.pose=motion;visual.fraction=fraction;
+            visual.x=motion.lungeX*lunge;visual.y=motion.lungeY*lunge;
+            visual.lift=kickPose(motion.move,fraction).lift*heroScale*g.actorScale*.26;
+        }else if(motion){
+            const fraction=clamp((now-motion.start)/motion.move.length,0,1);
+            const active=fraction>=.23&&fraction<=.85;
+            const asset='combo-'+player.role+'-'+(active?motion.index+1:0);
+            const travel=fraction<motion.move.impact?fraction/motion.move.impact:(1-fraction)/(1-motion.move.impact);
+            const lunge=Math.sin(travel*Math.PI/2);
+            const lift=Math.sin(fraction*Math.PI)*motion.move.lift;
+            const file=image(asset);
+            if(!motion.special&&g.formStage>1&&g.outfit){
+                visual.pose=motion;visual.fraction=fraction;
+            }else if(!motion.special&&file.complete&&file.naturalWidth){key=asset;visual.outfit=null;}
+            visual.x=motion.lungeX*lunge;visual.y=motion.lungeY*lunge;visual.lift=lift;
+        }
+        const height=(heroHeight+(motion||g.flying?1:0))*heroScale*g.actorScale;
+        if(!motion&&g.flying&&items[player.equipped]?.atlasRow===3){
+            visual.pose=flyingIdle(items[player.equipped],height,now,g.face);
+            visual.fraction=0;
+            Object.assign(visual,poseOffset(visual.pose,0));
+        }else if(g.flying&&!motion?.flying&&!motion?.spin){
+            visual.lift=(visual.lift??0)+height*(.54+.05*Math.sin(now/110));
+        }
+        if(motion){
+            visual.face=motion.face??g.face;
+            const side=motion.view==='left'||motion.view==='right';
+            if(motion.weapon&&!(motion.flying&&side)){
+                visual.rig=motion;
+            }else if(!motion.triple&&(motion.view==='front'||motion.view==='back')){
+                visual.axial=motion;
+                visual.fraction=clamp((now-motion.start)/motion.move.length,0,1);
+            }
+        }
+        visual.role=player.role;
+        if(!motion||motion.special)visual.held=player.equipped;
+        if(!motion&&!g.flying&&g.hero.walking&&!menuOpen())visual.gait=['run','boss'].includes(g.target?.mode)||(now<g.speedUntil&&g.speedBoost===1)?'run':'walk';
+        if(motion?.closeMoon)drawFlight(ctx,motion,now,enemyHeight(motion.enemy),false);
+        sprite(key,g.hero,height,now,'#fbd899',visual);
+        if(visual.head){
+            ctx.save();ctx.translate(visual.head.x,visual.head.y+height);
+            drawRisingLight(ctx,g.hero,height,true);ctx.restore();
+        }
+        if(motion?.orbit)drawMoonOrbit(ctx,g.hero,motion,now,spinTurns,true);
+        else if(motion?.spin)drawSpinArc(ctx,g.hero,visual.rig,clamp((now-motion.start)/motion.move.length,0,1),true);
+        heroHead=visual.head;
+    };
+    const foeDraw=foe=>{
+        const pose=foe.motion,stopped=now<foe.stopUntil;
+        const part=pose?clamp(((stopped?foe.stopUntil:now)-pose.start)/pose.length,0,1):0;
+        const strike=pose&&part>=.39&&part<=.83;
+        const height=enemyHeight(foe);
+        const lunge=!pose?0:foe.boss?guardianTravel(foe.form,part,height):Math.max(0,1-Math.abs(part-.59)/.46)*15;
+        const heading=pose&&Math.abs(pose.dx)>.05?(pose.dx<0?-1:1):foe.face;
+        const visual={face:heading*(strike?1:-1),
+                      x:pose?pose.dx*lunge:0,y:pose?pose.dy*lunge:0};
+        if(pose&&!pose.hit){
+            ctx.save();ctx.strokeStyle='#ff8a75d9';ctx.lineWidth=2;
+            ctx.beginPath();ctx.ellipse(foe.x+pose.dx*foe.range*.65,foe.y+pose.dy*foe.range*.65,42*enemyRangeScale,18*enemyRangeScale,0,0,Math.PI*2);
+            ctx.stroke();ctx.restore();
+        }
+        const key=(strike?'enemy-attack-':'enemy-')+foe.art;
+        if(!pose&&foe.walking&&!menuOpen())visual.gait='walk';
+        const poseTime=stopped?foe.stoppedAt:now;
+        if(foe.boss)guardian(ctx,foe,height,poseTime,visual,part,g.hero,now);
+        else sprite(key,foe,height,poseTime,stopped?'#86ebff':foe===g.enemy&&(g.aim||g.chain)?'#ff817a':now<foe.mark?'#91cfff':null,visual);
+        ctx.save();
+        ctx.translate(foe.x,foe.y-height+(visual.top??0));
+        const labelScale=(foe.boss?1.65:1)/battleScale;
+        ctx.scale(labelScale,labelScale);
+        if(stopped){
+            const seconds=Math.ceil((foe.stopUntil-now)/(1000*gameSpeed));
+            ctx.fillStyle='#092338eb';ctx.fillRect(-17,-23,34,9);
+            ctx.textAlign='center';ctx.fillStyle='#93f4ff';ctx.font='bold 6px system-ui';
+            ctx.fillText('마비 '+seconds+'초',0,-16);
+        }
+        ctx.fillStyle='#201521cc';ctx.fillRect(-16,-6,32,3);
+        ctx.fillStyle='#df6e57';ctx.fillRect(-16,-6,32*Math.max(0,foe.hp)/foe.health,3);
+        ctx.fillStyle='#ffede5';ctx.textAlign='center';ctx.font='600 4.5px system-ui';ctx.fillText(foe.boss?foe.name:(foe.patrol?'순찰 · ':'진행 · ')+foe.name,0,-9);
+        ctx.restore();
+    };
+    for(const actor of actors){
+        if(actor===g.hero)heroDraw();
+        else if(actor.role){
+            ctx.save();ctx.globalAlpha=.82;
+            sprite('hero-'+actor.role,actor,heroHeight*heroScale*g.actorScale,now,'#64e3df',
+                {role:actor.role,outfit:actor.outfit,gait:actor.walking?'walk':null});
+            ctx.translate(actor.x,actor.y);
+            drawRisingLight(ctx,actor,heroHeight*heroScale*g.actorScale,true);
+            ctx.restore();
+        }else foeDraw(actor);
+    }
+    if(g.motion?.weapon){
+        drawFlight(ctx,g.motion,now,enemyHeight(g.motion.enemy));
+        if(g.motion.echo)drawFlight(ctx,g.motion.echo,now,enemyHeight(g.motion.enemy));
+    }
+    if(g.motion?.volley||g.motion?.burst)for(const shot of g.motion.shots)drawFlight(ctx,shot,now,0);
+    for(let i=effects.length-1;i>=0;i--){
+        const e=effects[i],part=(now-e.start)/e.life;
+        if(part<0)continue;
+        if(part>=1){effects.splice(i,1);continue;}
+        ctx.save();ctx.globalAlpha=1-part;ctx.strokeStyle=e.color;ctx.lineWidth=5-3*part;
+        ctx.shadowColor=e.color;ctx.shadowBlur=e.impact?5:15;ctx.beginPath();
+        if(e.impact){
+            const x=e.b.x,y=e.b.y-42;
+            for(let n=0;n<6;n++){
+                const angle=n*Math.PI/3;
+                ctx.moveTo(x+Math.cos(angle)*9,y+Math.sin(angle)*7);
+                ctx.lineTo(x+Math.cos(angle)*(14+part*29),y+Math.sin(angle)*(10+part*21));
+            }
+        }else{
+            ctx.moveTo(e.a.x,e.a.y-42);
+            ctx.quadraticCurveTo((e.a.x+e.b.x)/2,(e.a.y+e.b.y)/2-92,e.b.x,e.b.y-43);
+        }
+        ctx.stroke();
+        ctx.beginPath();ctx.ellipse(e.b.x,e.b.y-40,10+21*part,8+15*part,0,0,Math.PI*2);ctx.stroke();ctx.restore();
+    }
+    if(g.potion&&g.potion.area===g.area)drawStopPotion(ctx,g.potion,(now-g.potion.start)/gameSpeed);
+    ctx.translate(heroHead.x,heroHead.y);
+    ctx.scale(1/battleScale,1/battleScale);
+    heroHealth();
+    ctx.restore();
+    drawMinimap();
+}
+function heroHealth(){
+    const ratio=clamp(game.hp/game.stats.hp,0,1),y=-6;
+    nameTag(me.id,0,y-2,'#ffe4a3',5);
+    ctx.fillStyle='#101922';ctx.fillRect(-15,y,30,4);
+    ctx.fillStyle='#49222d';ctx.fillRect(-14.5,y+.5,29,3);
+    ctx.fillStyle=ratio>.5?'#65efae':ratio>.25?'#ffc85a':'#ff6262';
+    ctx.fillRect(-14.5,y+.5,29*ratio,3);
+    ctx.fillStyle='#ffffff66';ctx.fillRect(-14.5,y+.5,29*ratio,.65);
+}
+function nameTag(text,x,y,color,size=10){
+    ctx.save();ctx.font='700 '+size+'px system-ui';ctx.textAlign='center';ctx.lineWidth=size/5;
+    ctx.strokeStyle='#191120';ctx.fillStyle=color;
+    ctx.strokeText(text,x,y);ctx.fillText(text,x,y);ctx.restore();
+}
+const havens=new Image();
+havens.src='./assets/havens.png';
+function havenSize(){return game.actorScale>1?134:88;}
+function groundMarker(point,label,color){
+    const size=havenSize(),half=havens.naturalWidth/2;
+    ctx.save();
+    ctx.translate(point.x,point.y);
+    ctx.fillStyle='#140d20a8';
+    ctx.beginPath();ctx.ellipse(0,-7,size*.47,size*.12,0,0,Math.PI*2);ctx.fill();
+    if(half)ctx.drawImage(havens,point===camp?half:0,0,half,havens.naturalHeight,-size/2,-size+4,size,size);
+    ctx.fillStyle='#150e1cee';ctx.strokeStyle=color;ctx.lineWidth=.75;
+    const width=point===camp?90:56;
+    ctx.beginPath();ctx.roundRect(-width/2,9,width,18,5);ctx.fill();ctx.stroke();
+    nameTag(label,0,22,color);
+    ctx.restore();
+}
+function drawMinimap(){
+    const ctx=$('mini-map').getContext('2d');
+    const x=0,y=0,w=176,h=99;
+    ctx.setTransform(2,0,0,2,0,0);
+    ctx.clearRect(0,0,w,134);
+    ctx.fillStyle='#15101be8';ctx.fillRect(x-2,y-2,w+4,h+4);
+    if(!game.district.preview){
+        const preview=document.createElement('canvas');
+        preview.width=w*2;preview.height=h*2;
+        const pen=preview.getContext('2d');
+        pen.imageSmoothingQuality='high';
+        if(game.district.image)drawDistrictImage(pen,game.district,0,0,w*2,h*2);
+        else pen.drawImage(districtMap,0,0,w*2,h*2);
+        game.district.preview=preview;
+    }
+    ctx.drawImage(game.district.preview,x,y,w,h);
+    if(game.district.field){
+        const mx=p=>(p.x-WORLD.left)/WORLD.width*w,my=p=>(p.y-WORLD.top)/WORLD.height*h;
+        ctx.fillStyle='#0c142573';ctx.fillRect(0,0,w,h);
+        ctx.strokeStyle='#fed997';ctx.lineWidth=1;
+        ctx.strokeRect(mx(game.camera),my(game.camera),cameraWidth/WORLD.width*w,cameraHeight/WORLD.height*h);
+        ctx.fillStyle='#ffdc8f';ctx.fillRect(w/2-2,h/2-2,4,4);
+        if(game.target){ctx.fillStyle='#76e6ff';ctx.fillRect(mx(game.target)-2,my(game.target)-2,4,4);}
+        ctx.fillStyle='#fff';ctx.strokeStyle='#0b534e';ctx.lineWidth=1.5;
+        ctx.beginPath();ctx.arc(mx(game.hero),my(game.hero),3,0,Math.PI*2);ctx.fill();ctx.stroke();
+        if(game.stage.number>1)fieldDirections(ctx);
+        return;
+    }
+    const markers=[
+        ...(!game.area?[[camp,'#f2c977'],[shop,'#8ff9aa']]:[]),[game.hero,'#fdf5e5'],
+        ...(!game.area&&game.clear&&game.portal?[[game.portal,'#d3afff']]:[]),
+        ...game.district.gates.map(gate=>[gate,'#8be5ff']),
+        ...livingEnemies().map(foe=>[foe,foe.patrol?'#ffb874':'#ff6969'])
+    ];
+    for(const [p,color] of markers){
+        ctx.fillStyle=color;ctx.beginPath();ctx.arc(x+p.x/WORLD.width*w,y+p.y/WORLD.height*h,4,0,Math.PI*2);ctx.fill();
+    }
+    ctx.strokeStyle='#fff7d4';
+    ctx.strokeRect(x+game.camera.x/WORLD.width*w,y+game.camera.y/WORLD.height*h,
+                   cameraWidth/WORLD.width*w,cameraHeight/WORLD.height*h);
+    const market=game.stage.number===1;
+    const wideLabels=!market;
+    {
+        ctx.save();
+        ctx.font='bold 10px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+        for(const gate of game.district.gates){
+            const gx=x+gate.x/WORLD.width*w,gy=y+gate.y/WORLD.height*h;
+            ctx.fillStyle=gate.bossDoor?'#71410a':'#15273e';ctx.strokeStyle=gate.bossDoor?'#ffdd66':'#8be5ff';ctx.lineWidth=1;
+            const wide=wideLabels||gate.bossDoor;
+            ctx.beginPath();ctx.roundRect(gx-(wide?14:8),gy-8,wide?28:16,16,8);ctx.fill();ctx.stroke();
+            ctx.fillStyle=gate.bossDoor?'#ffe68c':'#dcfaff';ctx.fillText(gate.short,gx,gy);
+        }
+        ctx.restore();
+    }
+    if(wideLabels)return;
+    const layout=[null,4,null,2,0,1,null,3,null];
+    const columns=3;
+    if(game.district.gates.length)layout.forEach((area,index)=>{
+        if(area===null)return;
+        const cellX=x+index%columns*12,cellY=y+h+5+Math.floor(index/columns)*10;
+        ctx.fillStyle=area===game.area?'#faedab':area===0?'#8bd2d5':'#534b65';
+        ctx.fillRect(cellX,cellY,10,8);
+    });
+}
+function tick(timestamp){
+    const now=timestamp*gameSpeed;
+    const dt=Math.min(.045,(now-(priorFrame||now))/1000);priorFrame=now;
+    if(game?.readyTime&&!$('ready').hidden&&timestamp<game.lightPreviewUntil){
+        readyFigure();game.redraws=1;
+    }else if(game?.readyTime&&!$('ready').hidden&&timestamp-(game.drawnAt??0)>120&&game.redraws>0){
+        readyFigure();game.drawnAt=timestamp;game.redraws--;
+    }
+    if(isBattle&&!document.hidden){update(now,dt);if(game){followCamera(false,now);draw(now);hud();saveProgress();}}
+    requestAnimationFrame(tick);
+}
+function fieldAction(event,run=false){
+    if(!game||game.fighting||game.over||event.button!==0)return;
+    const rect=field.getBoundingClientRect();
+    const vx=(event.clientX-rect.left)*viewWidth/rect.width,vy=(event.clientY-rect.top)*viewHeight/rect.height;
+    const point={x:vx/cameraZoom+game.camera.x,y:vy/cameraZoom+game.camera.y};
+    if(game.stepping||game.burrow)return;
+    if(game.aimStep){if(!run)executeStep(point);return;}
+    if(game.ignoreTapUntil>performance.now())return;
+    const foes=livingEnemies().sort((a,b)=>b.y-a.y);
+    const foe=foes.find(foe=>Math.abs(point.x-foe.x)<enemyHeight(foe)*.6&&point.y<=foe.y+7&&point.y>=foe.y-enemyHeight(foe)-7);
+    if(foe){
+        if(!run)queueAttack(foe);
+        return;
+    }
+    if(!game.area){
+        const size=havenSize();
+        const place=[camp,shop].find(p=>Math.abs(point.x-p.x)<=size*.45&&point.y>=p.y-size*.84&&point.y<=p.y+27);
+        if(place){
+            if(!run)(place===camp?openArmory:openShop)();
+            return;
+        }
+    }
+    if(!run){
+        const gate=game.district.gates.find(gate=>!gate.mapOnly&&Math.abs(point.x-gate.x)<=55&&point.y>=gate.y-132&&point.y<=gate.y+30);
+        setDestination(gate??point,'walk');
+    }else{
+        setDestination(point,'run');
+    }
+}
+function bossGuide(g){
+    const left=g.stage.killGoal-1-killCount(g);
+    return left>0?'대장방까지 '+left+'마리':'대장방 안내';
+}
+function fieldDirections(ctx,click=null){
+    const g=game,r=g.district.field.radius;
+    const x=Math.floor(g.hero.x/g.scale/1672),y=Math.floor(g.hero.y/g.scale/941);
+    const directions=[['← 서',-1,0],['↑ 북',0,-1],['↓ 남',0,1],['동 →',1,0]];
+    if(ctx){ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';}
+    directions.forEach(([label,dx,dy],i)=>{
+        const active=Math.abs(x+dx)<=r&&Math.abs(y+dy)<=r;
+        if(ctx){
+            ctx.fillStyle=active?'#193351':'#171d2a';ctx.fillRect(44*i+1,102,42,29);
+            ctx.fillStyle=active?'#ffe4a9':'#798395';ctx.fillText(label,44*i+22,117);
+        }else if(active&&Math.floor(click/44)===i){
+            runToSector((x+dx+r+.5)/(2*r+1),(y+dy+r+.5)/(2*r+1));
+        }
+    });
+}
+function runToSector(u,v){
+    const r=game.district.field.radius,side=r*2+1;
+    const col=clamp(Math.floor(u*side),0,side-1),row=clamp(Math.floor(v*side),0,side-1);
+    const target={x:(col-r)*1672+836,y:(row-r)*941+450};
+    if(setDestination(scalePoint(target,game.scale),'run'))
+        notice('battle-status',String.fromCharCode(65+col)+(row+1)+' 광장으로 달려갑니다.');
+}
+async function enterTestBoss(){
+    if(!me?.testTravel||busy||!game||game.fighting||game.stepping)return;
+    const g=game;
+    busy=true;
+    try{await saveProgress(true);}finally{busy=false;}
+    if(game===g)await start(false,false,false,true);
+}
+$('boss-entry').onclick=()=>{
+    if(!game?.bossUnlocked)return me?.testTravel?enterTestBoss():openTravelMap();
+    if(!busy&&!game.over&&!game.stepping)crossDistrict({bossDoor:true});
+};
+function openTravelMap(){
+    if(!game||game.over||menuOpen())return;
+    inputs.clear();
+    const g=game,panel=$('travel-panel'),map=$('travel-view');
+    const art=$('travel-canvas'),pen=art.getContext('2d');
+    notice('travel-heading',g.stage.number+'단계 · '+g.stage.name+' / '+areaName(g.area));
+    const b=g.stage.boss,inRoom=g.area===b.area;
+    const direct=me.testTravel&&!inRoom;
+    $('boss-face').src=loadGuardian(g.stage.number).src;
+    notice('boss-room','대장방 · '+areaName(b.area)+'  /  '+b.name);
+    notice('boss-hint',g.bossUnlocked?bossLocation(g):direct?'테스터는 진행 몹을 처치하지 않고 입장할 수 있습니다.':
+        g.clear&&!g.campaignEnemy?.boss?'대장 몹을 처치했습니다.':inRoom?'현재 대장방입니다. 남은 타격 '+(g.campaignEnemy?.hp??b.hits)+'회':
+        '남은 수 '+Math.max(0,g.stage.killGoal-1-killCount(g))+'마리 · '+(g.stage.field?'D4 중앙':areaName(0))+' 동쪽 입구 개방 · '+(g.stage.patrolCredit?'진행 몹 1마리, 순찰 몹 0.5마리 인정':'순찰 몹 제외'));
+    const route=$('boss-route');
+    route.hidden=!direct&&!g.bossUnlocked&&(g.clear||!g.campaignEnemy);
+    route.textContent=g.bossUnlocked?(g.bossStarted?'대장방 복귀':'대장방 길찾기'):direct?'대장방 입장':inRoom?'대장 몹 위치':'진행 몹 위치';
+    route.onclick=()=>{panel.close();if(g.bossUnlocked)guideToBoss();else if(direct)enterTestBoss();else $('find-enemy').click();};
+    drawDistrictImage(pen,g.district,0,0,art.width,art.height);
+    map.replaceChildren(art);
+    const destinations=$('field-destinations');
+    destinations.replaceChildren();
+    destinations.hidden=!g.district.field;
+    art.onclick=null;
+    if(g.district.field){
+        art.onclick=event=>{
+            const rect=art.getBoundingClientRect();
+            panel.close();runToSector((event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height);
+        };
+        const hero=node('span','나');hero.className='map-hero';
+        hero.style.left=(g.hero.x-WORLD.left)/WORLD.width*100+'%';
+        hero.style.top=(g.hero.y-WORLD.top)/WORLD.height*100+'%';
+        map.append(hero);
+        const side=g.district.field.radius*2+1;
+        const here=node('span',side+'×'+side+' 연결 전장 · 현재 '+sector(g)+' · 이동할 광장을 누르세요.');
+        destinations.append(here);
+        for(const gate of g.district.gates){
+            const btn=node('button',gate.bossDoor?'대장방':'방 · '+areaName(gate.to));
+            btn.onclick=()=>{panel.close();setDestination(gate,gate.bossDoor?'boss':'run');};
+            destinations.append(btn);
+        }
+        panel.showModal();
+        return;
+    }
+    const pin=(element,point)=>{
+        element.style.left=clamp(point.x/WORLD.width*100,9,91)+'%';
+        element.style.top=clamp(point.y/WORLD.height*100,8,87)+'%';
+        map.append(element);
+    };
+    pen.save();pen.scale(art.width/WORLD.width,art.height/WORLD.height);
+    for(const gate of g.district.gates){
+        drawTower(pen,gate,gate.bossDoor?3:g.stage.number,gameTime(),'');
+        const button=node('button',(gate.bossDoor?'♛ 대장 · ':gate.to===0?'↩ ':'')+areaName(gate.to));
+        if(gate.bossDoor)button.className='boss-door';
+        button.type='button';
+        button.onclick=()=>{
+            panel.close();
+            if(gate.bossDoor){guideToBoss();return;}
+            if(setDestination(gate,'run'))notice('battle-status',areaName(gate.to)+' 타워로 달려갑니다.');
+        };
+        pin(button,gate);
+    }
+    pen.restore();
+    const hero=node('span','나');hero.className='map-hero';pin(hero,g.hero);
+    if(g.campaignEnemy){
+        const target=node('button',g.campaignEnemy.boss?'대장 몹':'진행 몹');
+        target.className='map-enemy';
+        target.onclick=()=>{panel.close();$('find-enemy').click();};
+        pin(target,g.campaignEnemy);
+    }
+    panel.showModal();
+}
+$('travel-map').onclick=openTravelMap;
+function mapAction(event){
+    if(!game||game.over||event.button!==0||game.scale<=1)return;
+    const rect=$('mini-map').getBoundingClientRect();
+    const x=(event.clientX-rect.left)*176/rect.width,y=(event.clientY-rect.top)*134/rect.height;
+    if(game.district.field){
+        if(y<=99)runToSector(x/176,y/99);
+        else if(game.stage.number>1&&event.type==='pointerdown')fieldDirections(null,x);
+        return;
+    }
+    const gate=game.district.gates.find(p=>Math.hypot(x-p.x/WORLD.width*176,y-p.y/WORLD.height*99)<=(game.stage.number>=2?15:11));
+    if(gate&&setDestination(gate,event.type==='dblclick'?'run':'walk'))
+        notice('battle-status',areaName(gate.to)+' 타워로 이동 중입니다.');
+}
+$('mini-map').onpointerdown=mapAction;
+$('mini-map').ondblclick=mapAction;
+let lastTap=null;
+field.addEventListener('pointerdown',event=>{
+    if(event.pointerType!=='touch')return fieldAction(event);
+    if(!event.isPrimary)return;
+    const run=lastTap&&event.timeStamp-lastTap.time<350&&
+        Math.hypot(event.clientX-lastTap.x,event.clientY-lastTap.y)<24;
+    lastTap=run?null:{time:event.timeStamp,x:event.clientX,y:event.clientY};
+    fieldAction(event,!!run);
+});
+field.addEventListener('dblclick',event=>fieldAction(event,true));
+const keys=new Set(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright',' ','e','q','r','f','h','i','z','b','m']);
+function battleKey(event){
+    if(event.code==='KeyF')return 'f';
+    return (player?.role==='control'||player?.role==='rapid'||player?.role==='support')&&event.code==='KeyR'?'r':event.key.toLowerCase();
+}
+addEventListener('keydown',event=>{
+    if(event.target.closest?.('#chat'))return;
+    if(event.key==='Enter'&&isBattle&&!menuOpen()&&!event.repeat&&!event.isComposing){
+        event.preventDefault();chat.focus();return;
+    }
+    const key=battleKey(event);
+    const digit=/^Digit([0-9])$/.exec(event.code)?.[1]??key;
+    if(/^[0-9]$/.test(digit)&&game&&player&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&
+       !event.isComposing&&!event.target?.closest?.('input,textarea,select,[contenteditable]')){
+        const bagOpen=$('inventory-panel').open&&!$('sale-panel').open;
+        if(!bagOpen&&(!isBattle||menuOpen()||game.readyTime))return;
+        if(game.stepping||game.burrow||game.aimStep)return;
+        event.preventDefault();
+        if(event.repeat)return;
+        if(event.shiftKey){
+            if(!bagOpen&&!player.equipped&&/^[1-5]$/.test(digit))queueKick(Number(digit)-1);
+        }else quickItem(bagKeys.indexOf(digit),bagOpen?'inventory':'battle');
+        return;
+    }
+    if(key==='m'&&!event.repeat&&$('travel-panel').open){$('travel-panel').close();return;}
+    if(game?.readyTime&&!$('ready').hidden&&!busy&&!menuOpen()&&!event.ctrlKey&&!event.metaKey&&!event.altKey){
+        if(key==='i')openInventory();
+        if(key==='b')openShop();
+        return;
+    }
+    if(!isBattle||!game||menuOpen()||event.ctrlKey||event.metaKey||event.altKey)return;
+    if(game.stepping||game.burrow)return;
+    if(key==='escape'&&game.pendingBurrow){
+        game.pendingBurrow=null;
+        notice('battle-status','지하 기습 예약을 취소했습니다.');
+        return;
+    }
+    if(game.aimStep&&key==='h'){openAlliance();return;}
+    if(game.aimStep){
+        if(!event.repeat&&key==='f'&&spinName())startSpin();
+        else if(!event.repeat&&key==='r'&&player.role==='control')burrowAttack(event.shiftKey);
+        else if(!event.repeat&&['escape','f','r'].includes(key))cancelStep();
+        return;
+    }
+    if(!keys.has(key))return;
+    event.preventDefault();inputs.add(key);
+    if(event.repeat)return;
+    if(key===' ')attackNearest();
+    if(key==='q')cast('spell');
+    if(key==='r')cast('special',event.shiftKey);
+    if(key==='f'){
+        if(event.shiftKey&&player.role==='rapid')toggleFlight();
+        else if(spinName())startSpin();
+        else if(player.role==='support')aimStep();
+        else toggleFlight();
+    }
+    if(key==='h')openAlliance();
+    if(key==='e')useAttackKey(event.shiftKey);
+    if(key==='i')openInventory();
+    if(key==='z')pickupCoins();
+    if(key==='b')openShop();
+    if(key==='m')openTravelMap();
+});
+addEventListener('keyup',event=>inputs.delete(battleKey(event)));
+addEventListener('blur',()=>{inputs.clear();if(game)game.pendingBurrow=null;});
+$('spell').onclick=()=>cast('spell');
+$('special').onclick=event=>cast('special',event.shiftKey);
+$('moon-orbit').onclick=startSpin;
+$('skill').onclick=()=>useAttackKey();
+$('pickup-coins').onclick=pickupCoins;
+$('shop-button').onclick=()=>openShop();
+$('find-enemy').onclick=()=>{
+    if(game?.campaignEnemy?.boss)setDestination(game.campaignEnemy);
+    else if(game?.bossUnlocked&&!game.clear)guideToBoss();
+    else if(game?.clear&&game.stage.portal&&game.area)guideToCenter('중심 전장의 2단계 포털');
+    else if(game?.clear&&game.portal&&setDestination(game.portal))notice('battle-status','2단계 포털로 이동 중입니다.');
+    else if(game?.campaignEnemy&&setDestination(game.campaignEnemy))notice('battle-status','다음 몹 위치로 이동 중 · 몹을 클릭하면 공격합니다.');
+    else if(game?.clear&&game.patrols.length)setDestination(game.patrols[0]);
+    else if(game?.spawnAt)notice('battle-status','다음 몹이 곧 등장합니다.');
+};
+function setPlayer(next){
+    if(game&&player?.equipped!==next.equipped){
+        game.chain=null;game.aim=0;
+        if(next.equipped&&game.motion?.move.kick)game.motion=null;
+    }
+    player=next;
+    if(game?.flying&&!canFly())land(game);
+    const offset=me.players.findIndex(p=>p.id===next.id);
+    if(offset>=0)me.players[offset]=next;
+}
+function heal(n,now){game.hp=Math.min(game.stats.hp,game.hp+n*(now<game.healUntil?1.10:1));}
+function foodHealing(item){return 10+5*((item.grade??1)-1);}
+const stopSeconds=15;
+function updateStopPotion(g,now){
+    const p=g.potion;
+    if(p.area!==g.area){g.potion=null;return;}
+    const age=(now-p.start)/gameSpeed;
+    if(!p.broken&&age>=throwDuration){
+        p.broken=true;
+        const targets=spinTargets(p,p.range);
+        stopEnemies(targets,now);
+        shatterSound();
+        notice('battle-status',targets.length?'순간정지 · 몹 '+targets.length+'마리 '+stopSeconds+'초 마비':'약병이 깨지기 전에 몹이 범위를 벗어났습니다.');
+    }
+    if(age>=throwDuration+burstDuration)g.potion=null;
+}
+function stopEnemies(targets,now){
+    const until=now+stopSeconds*1000*gameSpeed;
+    for(const foe of targets){
+        // Shift the swing and cooldown only by the newly paused interval.
+        const paused=until-Math.max(now,foe.stopUntil??0);
+        if(!(now<foe.stopUntil))foe.stoppedAt=now;
+        foe.stopUntil=until;
+        foe.walking=false;
+        if(foe.motion)foe.motion.start+=paused;
+        foe.attackAt+=paused;
+    }
+}
+function consumable(id){
+    const now=gameTime();
+    if(items[id].category==='마법'&&id!=='m3'){
+        raiseLight(game.hero,'potion');
+        if(game.readyTime)game.lightPreviewUntil=performance.now()+1700;
+    }
+    if(items[id].category==='음식')heal(foodHealing(items[id]),now);
+    if(id==='twin'){game.twinUntil=now+30000*gameSpeed;return;}
+    if(id==='stepPotion')return;
+    if(id==='blink'){game.speedUntil=now+20000*gameSpeed;game.speedBoost=1;return;}
+    if(id==='m1')heal(game.stats.hp*.15,now);
+    if(id==='m2')game.slowUntil=0;
+    if(id==='m3'){
+        const g=game;
+        g.potion={x:g.hero.x,y:g.hero.y,area:g.area,range:spinProfile().range,start:now,
+            face:g.face,height:(heroHeight+1)*heroScale*g.actorScale*(g.flying?1.2:.65)};
+        return;
+    }
+    if(id==='m4'){game.speedUntil=now+8000*gameSpeed;game.speedBoost=.15;}
+    if(id==='m5')game.burnUntil=0;
+    if(id==='f1'){game.speedUntil=now+60000;game.speedBoost=.05;}
+    if(id==='f2'){game.rangeUntil=now+60000;game.rangeBoost=.15;}
+    if(id==='f3')game.resistUntil=now+60000;
+    if(id==='f4'){game.fastUntil=now+60000;game.fastBoost=.05;}
+    if(id==='f5')game.healUntil=now+60000;
+    // This campaign represents lingering damage as burn and movement penalties as slow.
+    switch(id){
+        case 'g2m4':game.burnUntil=0;return;
+        case 'g3m3':game.anchorUntil=now+8000*gameSpeed;return;
+        case 'g3m4':game.meleeDmgUntil=now+12000*gameSpeed;return;
+        case 'g3m5':game.quickCharge=true;return;
+        case 'g4m1':updateResources(game,now);game.regenUntil=now+6000*gameSpeed;return;
+        case 'g4m4':game.frostUntil=now+12000*gameSpeed;return;
+        case 'g5m4':game.meleeFastUntil=now+12000*gameSpeed;return;
+    }
+    if((items[id]?.grade??1)>1)advancedConsumable(items[id],now);
+}
+function advancedConsumable(item,now){
+    const text=item.description;
+    const amount=Number(text.match(/([0-9]+)%/)?.[1]??0);
+    const period=Number(text.match(/([0-9]+)초/)?.[1]??8)*1000;
+    const until=now+period*(item.category==='마법'?gameSpeed:1);
+    if(/내구도의 [0-9]+%를 .*회복/.test(text)||/내구도의 [0-9]+%를 회복/.test(text)){heal(game.stats.hp*amount/100,now);return;}
+    if(text.includes('해제')){
+        if(text.includes('감속')||text.includes('상태이상'))game.slowUntil=0;
+        if(text.includes('화상')||text.includes('상태이상'))game.burnUntil=0;
+    }
+    if(text.includes('재적용')||text.includes('면역'))game.immuneUntil=until;
+    if(text.includes('보호막을'))grantShield(game.stats.hp*amount/100,until);
+    if(/받는 .*피해.*감소/.test(text)){game.guardUntil=until;game.guardReduction=amount/100;}
+    if(text.includes('이동 속도')&&!text.includes('비행')){game.speedUntil=until;game.speedBoost=amount/100;}
+    if(text.includes('타격 반경')||text.includes('획득 반경')){game.rangeUntil=until;game.rangeBoost=amount/100;}
+    if(/재장전|충전 시간|공격 간격/.test(text)){game.fastUntil=until;game.fastBoost=amount/100;}
+    if(text.includes('무기 피해가')){game.dmgUntil=until;game.dmgBoost=amount/100;}
+    if(/상태이상 지속|감속 지속/.test(text)){game.resistUntil=until;game.slowResist=amount/100;}
+    if(text.includes('한 번 버티고'))game.reviveUntil=until;
+}
+function relicInfo(item){
+    const matched=item.affinity===player.role,multiplier=matched?1.2:1;
+    return {matched,damage:Math.round(item.damage*multiplier),durability:Math.round(item.durability*multiplier)};
+}
+function itemIcon(id){
+    const item=items[id];
+    if(id==='twin'){const icon=node('img');icon.src='./assets/twin.svg';icon.alt='';return icon;}
+    if(item.category==='무기')return weaponIcon(id,item);
+    const i=node('img');i.src='./assets/'+(id==='stepPotion'?'blink':id)+'.webp';i.alt='';return i;
+}
+function bossPrize(id,nextStage){
+    const panel=$('boss-prize');
+    const title=nextStage?nextStage+'단계 전용 무기':'최종 전장 전용 무기';
+    panel.replaceChildren(itemIcon(id),node('strong','대장 첫 승리 · '+title),
+        node('span',items[id].grade+'등급 '+items[id].name+' 1개 · 개인 무기고에 보관했습니다.'));
+    panel.hidden=false;
+    clearTimeout(panel.timer);
+    panel.timer=setTimeout(()=>{panel.hidden=true;},8000);
+}
+let shopType='무기';
+function changeShopView(){
+    notice('shop-status');
+    renderShop();
+    $('shop-list').scrollTop=0;
+}
+for(const tab of $('shop-tabs').children){
+    tab.onclick=()=>{
+        shopType=tab.dataset.type;
+        resetShopFilters();
+        changeShopView();
+    };
+}
+$('weapon-filter').onchange=$('shop-grade').onchange=changeShopView;
+
+function mainFamily(role){
+    return Object.values(items).find(item=>item.affinity===role).family;
+}
+function resetShopFilters(){
+    $('weapon-filter').value=shopType==='무기'?mainFamily(player.role):'';
+    $('shop-grade').value='';
+}
+function shopItem(id,quantity,valid,carried,available){
+    const item=items[id],card=node('article'),info=node('div'),price=node('div');
+    card.className='shop-item';
+    card.dataset.item=id;
+    const owned=(carried.get(id)??0)+(player.armory[id]??0);
+    info.append(node('strong',item.name),node('small',item.grade+'등급 · 보유 '+owned+'개'+
+        (worn(id)?' · 장착 중':'')));
+    if(item.affinity){
+        const {damage,durability,matched}=relicInfo(item);
+        info.append(node('small',item.family+' · 공격력 '+damage+' · 내구도 '+durability));
+        const bonus=node('small',roles[item.affinity].name+' 적성 +20%'+(matched?' 적용':''));
+        if(matched)bonus.className='matched';
+        info.append(bonus);
+    }else{
+        info.append(node('small',itemHelp(id)));
+    }
+    const {buy,total,reason}=purchaseButton(id,quantity,valid);
+    price.append(node('strong',total.toLocaleString('ko-KR')+' 코인'),buy);
+    if(!available){
+        card.classList.add('locked');
+        buy.disabled=true;
+        buy.textContent=item.shopStage+'단계 개방';
+        if(game.stage.number>=item.shopStage)buy.textContent='서버 재시작 필요';
+    }else if(reason)price.append(node('small',reason));
+    if(carried.has(id)){
+        const actions=node('div');actions.className='item-actions';
+        actions.append(useButton(id,'shop'),sellButton(id,carried.get(id),quantity,valid));
+        info.append(actions);
+    }
+    card.append(itemIcon(id),info,price);
+    return card;
+}
+function renderProducts(rows,quantity,valid,carried){
+    const stock=new Set(game.stage.stock);
+    const weapon=shopType==='무기',family=$('weapon-filter').value;
+    const grade=Number($('shop-grade').value);
+    $('weapon-filter').hidden=!weapon;
+    const ids=Object.keys(prices).filter(id=>{
+        const item=items[id];
+        if(item.category!==shopType||grade&&item.grade!==grade)return false;
+        if(id==='blink'&&!stock.has(id))return false;
+        if(id==='stepPotion'&&!me.testTravel&&player.role!=='support')return false;
+        if(!weapon||!family)return true;
+        return family==='일반 무기'?!item.affinity:item.family===family;
+    });
+    const open=ids.filter(id=>stock.has(id)).sort((a,b)=>items[b].grade-items[a].grade);
+    const locked=ids.filter(id=>!stock.has(id)).sort((a,b)=>items[a].shopStage-items[b].shopStage);
+    notice('shop-count',(me.testTravel?'테스터 · ':'')+open.length+'종 개방 / 총 '+ids.length+'종');
+    if(weapon&&(!family||family===mainFamily(player.role))){
+        const recommended=open.find(id=>items[id].affinity===player.role&&items[id].grade===Math.max(1,game.stage.relicGrade));
+        if(recommended){
+            const primary=items[recommended];
+            rows.append(node('h3',roles[player.role].name+' 주무기 · '+game.stage.number+'단계 추천 '+primary.family));
+            const card=shopItem(recommended,quantity,valid,carried,true);
+            card.classList.add('featured-bow');
+            rows.append(card);
+            open.splice(open.indexOf(recommended),1);
+            if(player.armory[recommended])rows.append(node('p','개인 무기고에 '+primary.name+' '+player.armory[recommended]+'개 보관 중'));
+        }
+    }
+    if(weapon||shopType==='방어')rows.append(node('p','구매한 장비는 개인 무기고에서 착용하거나 판매할 수 있습니다.'));
+    if(!ids.length)rows.append(node('p','해당하는 상품이 없습니다.'));
+    for(const list of [open,locked]){
+        if(!list.length)continue;
+        const available=list===open;
+        if(!available)rows.append(node('h3','다음 단계에서 열리는 상품'));
+        // Show all five families together within each grade.
+        if(available&&weapon){
+            list.sort((a,b)=>Number(!!items[b].affinity)-Number(!!items[a].affinity));
+        }
+        for(const id of list)rows.append(shopItem(id,quantity,valid,carried,available));
+    }
+}
+
+function itemHelp(id){
+    const item=items[id],summary=item.summary??item.description;
+    if(id==='m3')return '발밑에 던져 약병이 깨질 때 F키 범위 안의 몹을 '+stopSeconds+'초간 마비시킵니다.';
+    if(item.affinity){
+        const {matched,damage,durability}=relicInfo(item);
+        const vault=player.relics?.vault?.[id];
+        return item.grade+'등급 '+item.family+' · 공격력 '+damage+' · 내구도 '+durability+
+            (matched?' · 적성 +20% 적용':' · '+roles[item.affinity].name+' 적성')+
+            (vault?.length?' · 무기고 잔여 '+vault.join(', '):'');
+    }
+    if(id==='g2m4')return summary+' 이 전장에서는 화상도 해제합니다.';
+    if(id==='g3m3'||id==='g4m4')return summary+' 지속 중 감속도 방지합니다.';
+    if(item.category==='음식')return '체력 '+foodHealing(item)+' 즉시 회복 · '+summary;
+    if(item.category==='방어')return '장착 중 받는 피해 '+armorProtection(id)+'% 감소'+(id==='d4'?' · 감속 시간 8% 단축':'');
+    if(item.category==='무기')return (item.kind??'일반 무기')+' · 공격력 '+item.damage;
+    if(item.category==='마법')return summary.replaceAll('내구도','체력').replace('기체가 파괴될','쓰러질');
+    return summary;
+}
+function showStorage(panel){
+    const g=game;
+    inputs.clear();
+    if(isBattle){
+        // Keep the live district and its enemies. Don't resume an old route on close.
+        cancelStep();
+        g.target=null;g.path=[];g.pursuit=[];g.aim=0;g.chain=null;
+        g.hero.walking=false;
+    }else if(g.readyTime&&g.resumeFromStorage){
+        panel.addEventListener('close',async()=>{
+            // A deposit or equipment change can still be in flight when Esc is pressed.
+            while(game===g&&g.readyTime&&!g.leaving&&!menuOpen()&&busy)
+                await new Promise(resolve=>setTimeout(resolve,50));
+            if(game===g&&g.readyTime&&!g.leaving&&!menuOpen()&&!$('ready').hidden)
+                await enterPreparedBattle();
+        },{once:true});
+    }
+    panel.showModal();
+}
+function openInventory(){
+    if(!player||!game||$('inventory-panel').open)return;
+    notice('inventory-status',bagHint);renderInventory();
+    showStorage($('inventory-panel'));
+    $('inventory-slots').scrollTop=0;
+}
+function ambushOnExit(g,marked,now){
+    const h=g.hero;
+    const foes=livingEnemies();
+    const target=foes.includes(marked)?marked:foes.sort((a,b)=>distance(h,a)-distance(h,b))
+        .find(foe=>canTravel(h,foe)||routeTo(h,foe).length);
+    if(!target)return;
+    if(marked)g.skillAt=0;
+    g.pursuit=[];g.pursuitAt=0;
+    if(marked===target){
+        selectEnemy(target);
+        hitEffect(h,target,'#e5afff');
+        if(player.equipped)weaponAttack(now);
+        else{
+            // Bring the existing uppercut to its contact frame as the hero breaks through.
+            g.chain={pair:[2,3],step:0,enemy:target};
+            attack(now);
+            if(g.motion){
+                g.motion.start=now-g.motion.move.length*g.motion.move.impact-1;
+                settleAttack(now);
+            }
+        }
+    }else queueAttack(target);
+    notice('battle-status','지하 기습 · '+target.name+' 자동 공격');
+}
+function attackNearest(){
+    if(!game||game.fighting||game.over||game.motion||game.chain)return;
+    const nearest=livingEnemies().sort((a,b)=>distance(game.hero,a)-distance(game.hero,b))[0];
+    if(nearest)queueAttack(nearest);
+}
+$('attack').onclick=attackNearest;
+$('bag').onclick=openInventory;
+$('portrait').onclick=openInventory;
+const bagKeys='1234567890';
+const bagHint='아이템을 클릭하고 옮길 칸을 클릭하세요. 드래그로도 옮길 수 있습니다.';
+let layoutKey,bagOrder=bagKeys,selectedSlot=null,dragSlot=null;
+// Keep the server's stack identifiers intact when changing hotkeys.
+function storageSlot(index){
+    const key='eareal.bag.'+me.id+'.'+player.id;
+    if(layoutKey!==key){
+        layoutKey=key;bagOrder=bagKeys;
+        try{
+            const saved=localStorage.getItem(key);
+            if(saved?.length===bagKeys.length&&[...bagKeys].every(k=>saved.includes(k)))bagOrder=saved;
+        }catch{}
+    }
+    return bagKeys.indexOf(bagOrder[index]);
+}
+function selectBagSlot(index){
+    selectedSlot=index;
+    for(const card of $('inventory-slots').children){
+        const active=Number(card.dataset.slot)===index;
+        card.classList.toggle('moving',active);
+        card.querySelector('.move-slot').setAttribute('aria-pressed',String(active));
+    }
+    notice('inventory-status',index===null?bagHint:
+        bagKeys[index]+'번 선택 · 빈칸으로 이동하거나 다른 아이템과 교환하세요. 다시 클릭하면 취소됩니다.');
+}
+function moveBagSlot(from,to){
+    if(busy||!bagEntry(from))return;
+    if(from===to)return selectBagSlot(null);
+    const swap=!!bagEntry(to),order=[...bagOrder];
+    [order[from],order[to]]=[order[to],order[from]];
+    bagOrder=order.join('');
+    let message=bagKeys[from]+'번 → '+bagKeys[to]+'번 '+(swap?'교환':'이동')+' 완료';
+    try{localStorage.setItem(layoutKey,bagOrder);}
+    catch{message+=' · 브라우저 저장 불가로 이번 접속에만 적용됩니다.';}
+    shownBag=null;
+    refreshItems('inventory',message);
+}
+function inventoryLimit(){return bagKeys.length;}
+function bagRestartMessage(){
+    return '현재 서버는 '+me.inventoryLimit+'칸만 지원합니다. 운영자에게 서버 업데이트를 요청하세요.';
+}
+function bagEntry(index){
+    const slot=storageSlot(index);
+    return player.inventory.find((entry,i)=>(entry.slot??i)===slot);
+}
+function quickItem(index,panel='battle'){
+    if(!game||!player||busy||game.stepping||game.burrow||game.aimStep)return;
+    if(panel==='battle'&&(!isBattle||menuOpen()||game.over||game.readyTime))return;
+    const entry=bagEntry(index);
+    const status=panel+'-status';
+    if(!entry)return notice(status,bagKeys[index]+'번은 빈칸입니다.');
+    const {id}=entry;
+    if(game.over||gear(id))return;
+    return activateItem(id,panel,index);
+}
+let shownBag;
+function renderQuickBag(){
+    if(shownBag===player.inventory)return;
+    shownBag=player.inventory;
+    const buttons=Array.from(bagKeys,(key,index)=>{
+        const entry=bagEntry(index),button=node('button');
+        button.type='button';
+        button.append(node('kbd',key));
+        button.disabled=!entry;
+        let label=key+'번 빈칸';
+        if(entry){
+            const {id,quantity}=entry;
+            button.append(itemIcon(id),node('span',quantity));
+            label=key+'번 '+items[id].name+' ×'+quantity;
+            button.onclick=()=>quickItem(index);
+        }
+        button.title=label;button.setAttribute('aria-label',label);
+        return button;
+    });
+    $('quick-bag').replaceChildren(...buttons);
+}
+function refreshItems(panel,message){
+    if(panel==='inventory')renderInventory();
+    else if(panel==='shop')renderShop();
+    else if(panel==='armory')renderArmory();
+    hud();
+    notice(panel+'-status',message);
+}
+function useButton(id,panel,slot){
+    const item=items[id],equip=gear(id),release=equip&&worn(id);
+    const locked=item.category==='무기'&&!release&&player.stage<weaponStage(item);
+    const label=locked?weaponStage(item)+'단계부터':release?'해제':equip?'착용':'사용';
+    const button=node('button',label);
+    button.type='button';button.className='use-item';
+    button.setAttribute('aria-label',item.name+' '+label);
+    button.disabled=locked||(game.over&&(!game.readyTime||!equip));
+    button.onclick=async()=>{
+        if(busy)return;
+        button.disabled=true;
+        try{await activateItem(id,panel,slot,release);}
+        finally{button.disabled=false;}
+    };
+    return button;
+}
+async function activateItem(id,panel,slot,release=false){
+    const current=game,item=items[id],equip=gear(id);
+    if(id==='m3'){
+        if(!isBattle||game.readyTime||game.over)return notice(panel+'-status','전장에 입장한 뒤 사용할 수 있습니다.');
+        if(game.potion&&!game.potion.broken)return notice(panel+'-status','이미 약병을 던지고 있습니다.');
+        if(!spinTargets(game.hero,spinProfile().range).length)return notice(panel+'-status','F키 범위 안에 몹이 없어 약을 사용하지 않았습니다.');
+    }
+    busy=true;
+    try{
+        const result=await api(release?'/armory/unequip':equip?'/armory/equip':'/inventory/use',
+            {player:player.id,item:id,slot:slot===undefined?undefined:storageSlot(slot)});
+        if(game!==current||player?.id!==result.player.id)return;
+        const previousHp=game.hp;
+        if(!equip)consumable(id);
+        const recovered=Math.round((game.hp-previousHp)*10)/10;
+        setPlayer(result.player);
+        const effect=id==='m3'?' · 약병 투척':
+            id==='stepPotion'?' · '+stepStatus():item.category==='방어'?' · 받는 피해 '+armorProtection(id)+'% 감소':
+            recovered>0?' · 체력 +'+recovered:item.category==='음식'?' · 체력이 이미 가득 찼습니다.':'';
+        refreshItems(panel,item.name+(release?' 해제':equip?' 착용':' 사용 완료')+effect);
+        if(id==='m3'&&panel!=='battle')$(panel+'-panel').close();
+        if(!equip)await saveProgress(true);
+    }catch(e){if(!sessionError(e))notice(panel+'-status',e.message);}
+    finally{busy=false;}
+}
+function salePrice(id,quantity){
+    return (Math.floor(prices[id]/2)*quantity).toLocaleString('ko-KR')+' 코인';
+}
+async function sellItem(id,quantity,panel){
+    if(busy)return;
+    busy=true;
+    try{
+        const result=await api(panel==='armory'?'/armory/sell':'/shop/sell',{player:player.id,item:id,quantity});
+        setPlayer(result.player);
+        if($('sale-panel').open)$('sale-panel').close();
+        refreshItems(panel,items[id].name+' '+quantity+'개 판매 · '+result.gained.toLocaleString('ko-KR')+'코인 획득');
+    }catch(e){
+        if(!sessionError(e))notice($('sale-panel').open?'sale-warning':panel+'-status',e.message);
+    }finally{busy=false;}
+}
+function sellButton(id,count,quantity,valid){
+    const button=node('button',valid?'판매 · '+salePrice(id,quantity):'판매');
+    button.type='button';button.disabled=!valid||quantity>count;
+    button.setAttribute('aria-label',items[id].name+' 판매');
+    button.onclick=()=>sellItem(id,quantity,'shop');
+    return button;
+}
+$('sale-cancel').onclick=()=>$('sale-panel').close();
+function openSale(id,panel='inventory'){
+    if(busy)return;
+    const count=panel==='armory'?player.armory[id]-Number(worn(id)):player.inventory.reduce((sum,entry)=>sum+(entry.id===id?entry.quantity:0),0);
+    const input=$('sale-quantity'),name=items[id].name;
+    notice('sale-title',panel==='armory'?'무기고 물품 판매':'보관함 물품 판매');
+    $('sale-item').replaceChildren(itemIcon(id),node('strong',name+' ×'+count));
+    input.max=Math.min(count,10);input.value=1;
+    input.oninput=()=>{
+        const qty=input.valueAsNumber,valid=Number.isInteger(qty)&&input.validity.valid;
+        $('sale-confirm').disabled=!valid;
+        notice('sale-total',valid?'받을 금액 · '+salePrice(id,qty):'1~'+input.max+'개까지 판매할 수 있습니다.');
+        notice('sale-warning',worn(id)?'착용 중인 1개는 제외하고 여분만 판매합니다.':'');
+    };
+    input.oninput();
+    $('sale-form').onsubmit=event=>{
+        event.preventDefault();
+        if(!$('sale-confirm').disabled&&input.validity.valid)sellItem(id,input.valueAsNumber,panel);
+    };
+    $('sale-panel').showModal();
+}
+function renderInventory(){
+    selectedSlot=dragSlot=null;
+    notice('inventory-summary',me.inventoryLimit<inventoryLimit()?bagRestartMessage():
+        player.inventory.length+' / '+inventoryLimit()+'칸 · 칸당 최대 10개 · '+player.coins.toLocaleString('ko-KR')+' 코인');
+    $('inventory-hp').max=game.stats.hp;$('inventory-hp').value=game.hp;
+    $('inventory-shield').value=Math.max(0,(game.guardUntil-gameTime())/100);
+    const slots=$('inventory-slots'),scroll=slots.scrollTop;
+    const cards=document.createDocumentFragment();
+    for(let i=0;i<inventoryLimit();i++){
+        const entry=bagEntry(i),card=node('article');card.className='slot';
+        card.dataset.slot=i;
+        const move=node('button');
+        move.type='button';move.className='move-slot';
+        move.setAttribute('aria-label',bagKeys[i]+'번 '+(entry?items[entry.id].name:'빈칸')+' 이동 또는 교환');
+        move.setAttribute('aria-pressed','false');
+        move.onclick=()=>{
+            if(busy)return;
+            if(selectedSlot!==null)moveBagSlot(selectedSlot,i);
+            else if(entry)selectBagSlot(i);
+        };
+        move.draggable=!!entry;
+        move.ondragstart=event=>{
+            if(busy||!entry){event.preventDefault();return;}
+            dragSlot=i;selectBagSlot(i);
+            event.dataTransfer.effectAllowed='move';
+            event.dataTransfer.setData('text/plain',bagKeys[i]);
+            event.dataTransfer.setDragImage(card,24,24);
+        };
+        move.ondragend=()=>{
+            if(dragSlot!==null){dragSlot=null;selectBagSlot(null);}
+            for(const slot of slots.children)slot.classList.remove('drop-target');
+        };
+        card.ondragover=event=>{
+            if(dragSlot===null)return;
+            event.preventDefault();event.dataTransfer.dropEffect='move';
+            card.classList.toggle('drop-target',dragSlot!==i);
+        };
+        card.ondragleave=event=>{
+            if(!card.contains(event.relatedTarget))card.classList.remove('drop-target');
+        };
+        card.ondrop=event=>{
+            if(dragSlot===null)return;
+            event.preventDefault();
+            moveBagSlot(dragSlot,i);
+        };
+        if(entry){
+            const {id,quantity}=entry;
+            card.dataset.item=id;
+
+            const title=node('strong',items[id].name+' ×'+quantity);
+            const description=node('small',itemHelp(id));description.className='slot-help';
+            const actions=node('div');actions.className='item-actions';
+            const sell=node('button','매장 판매');sell.type='button';
+            sell.setAttribute('aria-label',items[id].name+' 매장 판매');
+            sell.onclick=()=>openSale(id);
+            actions.append(useButton(id,'inventory',i),sell);
+            card.append(itemIcon(id),title,description,actions);
+        }else{card.classList.add('empty');card.textContent='빈칸';}
+        card.append(node('kbd',bagKeys[i]),move);
+        cards.append(card);
+    }
+    slots.replaceChildren(cards);slots.scrollTop=scroll;
+}
+async function visitShop(){
+    const g=game;
+    if(!player||!g||menuOpen()||g.over&&!g.readyTime)return false;
+    if(g.readyTime)return true;
+    if(busy||g.fighting||g.stepping||g.returnPortal){
+        notice('battle-status','처리가 끝나면 다시 눌러 주세요.');
+        return false;
+    }
+    busy=true;
+    try{
+        if(g.area){
+            const artwork=loadDistrictArtwork(districtIllustration(g.stage,0)?.image);
+            if(artwork&&!artwork.naturalWidth)await artwork.decode();
+            if(game!==g||g.over||g.fighting||menuOpen())return false;
+            if(g.campaignEnemy?.boss){
+                const boss=g.campaignEnemy;
+                await boss.sync;
+                if(game!==g||g.over||g.fighting||boss!==g.campaignEnemy||boss.confirmed!==boss.health-boss.hp)return false;
+
+            }
+            crossDistrict({to:0},true);
+            if(g.area)return false;
+        }
+        const place=shop;
+        cancelStep();inputs.clear();
+        g.motion=null;g.target=null;g.path=[];g.chain=null;g.aim=0;g.burrow=null;
+        g.entryGate=g.district.gates.find(gate=>distance(place,gate)<=35)?.to??null;
+        Object.assign(g.hero,{x:place.x,y:place.y,walking:false});
+        followCamera(true);
+        hitEffect(g.hero,g.hero,'#94ffdd');
+        travelSound();
+        notice('battle-status','전장 매장에 도착했습니다.');
+        saveProgress(true);
+        return true;
+    }catch(error){
+        notice('battle-status','공간 이동 실패 · '+error.message);
+        return false;
+    }finally{busy=false;}
+}
+function openArmory(){
+    const g=game;
+    if(!player||!g||menuOpen()||g.over&&!g.readyTime)return;
+    if(busy||g.fighting||g.stepping||g.returnPortal){
+        notice('battle-status','처리가 끝나면 다시 눌러 주세요.');
+        return;
+    }
+    suppliesTab=false;
+    notice('armory-status');renderArmory();showStorage($('armory-panel'));
+    $('armory-panel').scrollTop=0;
+}
+$('armory-button').onclick=openArmory;
+function renderRepairs(){
+    const list=$('repair-list'),all=$('repair-all'),rate=me.repairRate;
+    const coins=value=>value.toLocaleString('ko-KR')+'코인';
+    list.replaceChildren();
+    notice('repair-status');
+    notice('repair-balance','보유 '+coins(player.coins));
+    notice('repair-rate',rate?'내구도 1당 '+coins(rate):'서버 업데이트 필요');
+    let total=0;
+    for(const [id,copies] of Object.entries(player.relics?.vault??{})){
+        const item=items[id];
+        if(!item?.affinity||!rate)continue;
+        const max=relicInfo(item).durability;
+        copies.forEach((left,index)=>{
+            if(left>=max)return;
+            const cost=(max-left)*rate;
+            total+=cost;
+            const location=id===player.equipped&&index===0?'착용 중':'무기고';
+            const name=item.name+(copies.length>1?' #'+(index+1):'');
+            const row=node('div'),details=node('div'),button=node('button','수리 · '+coins(cost));
+            row.className='repair-row';
+            details.append(node('strong',name),node('small',location+' · 내구도 '+left+' / '+max));
+            button.type='button';
+            button.disabled=cost>player.coins;
+            button.setAttribute('aria-label',location+' '+name+' 수리 '+coins(cost));
+            button.onclick=()=>repairWeapons(['vault',id,index],cost);
+            row.append(itemIcon(id),details,button);
+            list.append(row);
+        });
+    }
+    all.disabled=!total||total>player.coins;
+    all.textContent=total?'전체 수리 · '+coins(total):'전체 수리';
+    all.onclick=()=>repairWeapons('all',total);
+    if(!total&&rate)list.append(node('small','수리가 필요한 무기가 없습니다.'));
+    if(total>player.coins)notice('repair-status','전체 수리에 '+coins(total-player.coins)+'이 부족합니다.');
+}
+async function repairWeapons(target,cost){
+    if(busy||!cost)return;
+    busy=true;
+    try{
+        const result=await api('/armory/repair',{player:player.id,target,cost});
+        setPlayer(result.player);renderArmory();hud();
+        notice('repair-status','무기 '+result.repaired+'개 수리 완료 · '+result.spent.toLocaleString('ko-KR')+'코인 사용');
+    }catch(e){if(!sessionError(e))notice('repair-status',e.message);}
+    finally{busy=false;}
+}
+let suppliesTab=false;
+const armoryTabs=$('armory-tabs').querySelectorAll('button');
+armoryTabs.forEach((button,index)=>button.onclick=()=>{
+    suppliesTab=index===1;
+    notice('armory-status');renderArmory();
+});
+async function moveSupply(id,mode,label){
+    if(busy||!$('armory-quantity').reportValidity())return;
+    busy=true;
+    try{
+        const result=await api('/armory/'+mode,{player:player.id,item:id,quantity:$('armory-quantity').valueAsNumber});
+        setPlayer(result.player);refreshItems('armory',items[id].name+' '+label+' 완료');
+    }catch(e){if(!sessionError(e))notice('armory-status',e.message);}
+    finally{busy=false;}
+}
+function renderArmory(){
+    renderRepairs();
+    notice('armory-defense','총 방어력 '+totalDefense(game.stats.defense)+'%');
+    const loadout=$('loadout');
+    loadout.replaceChildren();
+    for(const [label,id] of equipmentList()){
+        const slot=node('div');
+        slot.append(node('small',label),node('strong',items[id]?.name??'미착용'));
+        slot.classList.toggle('filled',!!id);
+        loadout.append(slot);
+    }
+    armoryTabs.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===Number(suppliesTab))));
+    $('armory-quantity').parentElement.hidden=!suppliesTab;
+    const rows=$('armory-rows');rows.replaceChildren();
+    const ids=new Set([...Object.keys(player.armory),...player.inventory.map(i=>i.id)]);
+    for(const id of ids){
+        if(gear(id)===suppliesTab)continue;
+        const row=node('article'),info=node('div'),stored=player.armory[id]??0;
+        row.dataset.item=id;
+        row.classList.toggle('worn',worn(id));
+        const item=items[id],carried=player.inventory.reduce((sum,e)=>sum+(e.id===id?e.quantity:0),0);
+        const part=item.category==='방어'?Object.values(armorNames)[Number(id.at(-1))-1]:item.category;
+        info.append(node('small',part+' · '+item.grade+'등급'+(worn(id)?' · 착용 중':'')),
+            node('strong',item.name),node('small','무기고 '+stored+'개'+(suppliesTab?' · 보관함 '+carried+'개':'')),
+            node('small',itemHelp(id)));
+        const actions=node('div');
+        if(gear(id))actions.append(useButton(id,'armory'));
+        else for(const [mode,label,count] of [['deposit','보관',carried],['withdraw','꺼내기',stored]]){
+            const button=node('button',label);button.type='button';button.disabled=!count;
+            button.setAttribute('aria-label',item.name+' '+label);
+            button.onclick=()=>moveSupply(id,mode,label);
+            actions.append(button);
+        }
+        const sell=node('button','판매');
+        sell.type='button';sell.disabled=stored<=Number(worn(id));
+        sell.title=worn(id)&&sell.disabled?'해제 후 판매 가능':'개당 '+salePrice(id,1);
+        sell.setAttribute('aria-label',item.name+' 판매');
+        sell.onclick=()=>openSale(id,'armory');
+        actions.append(sell);
+        row.append(itemIcon(id),info,actions);rows.append(row);
+    }
+    if(!rows.children.length)rows.append(node('p','보유 중인 물품이 없습니다.'));
+}
+async function openShop(tab='무기'){
+    if(!await visitShop())return;
+    const quantity=$('shop-quantity');
+    quantity.value='1';
+    shopType=tab;
+    resetShopFilters();
+    inputs.clear();changeShopView();$('shop-panel').showModal();
+}
+function purchaseButton(id,quantity,valid){
+    const item=items[id];
+    const buy=node('button','구매');buy.type='button';
+    const total=prices[id]*(valid?quantity:1);
+    const room=gear(id)?30-(player.armory[id]??0):(inventoryLimit()-player.inventory.length)*10+player.inventory.reduce((space,entry)=>space+(entry.id===id?10-entry.quantity:0),0);
+    const reason=!valid?'수량은 1~10개':player.coins<total?(total-player.coins).toLocaleString('ko-KR')+' 코인 부족':quantity>room?(gear(id)?'무기고 수량 초과':'보관함 공간 부족'):'';
+    buy.disabled=Boolean(reason);
+    buy.setAttribute('aria-label',item.name+' 구매');
+    buy.onclick=async()=>{
+        if(busy){notice('shop-status','처리 중인 거래가 끝나면 다시 눌러 주세요.');return;}
+        if(!$('shop-quantity').reportValidity())return;
+        busy=true;
+        buy.disabled=true;buy.textContent='구매 중';
+        notice('shop-status',item.name+' 구매 중입니다.');
+        try{
+            const result=await api('/shop/buy',{player:player.id,item:id,quantity});
+            setPlayer(result.player);renderShop();hud();
+            notice('shop-status',item.name+' '+quantity+'개 구매'+(gear(id)?' · 무기고 보관':' · 보관함 보관')+' · '+result.spent+'코인 사용');
+        }catch(e){if(!sessionError(e))notice('shop-status',e.message);}
+        finally{busy=false;buy.disabled=false;buy.textContent='구매';}
+    };
+    return {buy,total,reason};
+}
+function renderShop(){
+    const rows=$('shop-rows');rows.replaceChildren();
+    const sales=$('shop-sell-rows');sales.replaceChildren();
+    const quantity=$('shop-quantity').valueAsNumber;
+    const valid=Number.isInteger(quantity)&&quantity>=1&&quantity<=10;
+    notice('shop-coins','보유 코인 '+player.coins.toLocaleString('ko-KR')+' · 보관함 '+player.inventory.length+'/'+inventoryLimit()+'칸');
+    const carried=new Map();
+    for(const entry of player.inventory)carried.set(entry.id,(carried.get(entry.id)??0)+entry.quantity);
+    for(const tab of $('shop-tabs').children)tab.setAttribute('aria-pressed',String(tab.dataset.type===shopType));
+    const selling=shopType==='판매';
+    $('shop-sales').hidden=!selling;
+    $('shop-filter').hidden=rows.hidden=selling;
+    if(!selling)return renderProducts(rows,quantity,valid,carried);
+    if(!carried.size)sales.append(node('p','판매할 물품이 없습니다.'));
+    for(const [id,count] of carried){
+        if(!Object.hasOwn(prices,id))continue;
+        const card=node('article'),info=node('div'),actions=node('div');
+        card.className='shop-item';card.dataset.item=id;
+        info.append(node('strong',items[id].name+' ×'+count),node('small',itemHelp(id)));
+        actions.className='item-actions';
+        actions.append(useButton(id,'shop'),sellButton(id,count,quantity,valid));
+        card.append(itemIcon(id),info,actions);
+        sales.append(card);
+    }
+}
+$('shop-quantity').addEventListener('input',()=>{if(player&&game)renderShop();});
+setInterval(async()=>{
+    if(!me||busy)return;
+    try{
+        const now=await api('/me');
+        if(now.mustChange){me=now;passwordPanel(true);}
+        else if(me&&me.inventoryLimit!==now.inventoryLimit){
+            me.inventoryLimit=now.inventoryLimit;
+            if($('inventory-panel').open)renderInventory();
+        }
+    }
+    catch(e){sessionError(e);}
+},8000);
+roleFields('signup-roles','signup-detail');
+document.documentElement.classList.add('auth-ready');
+requestAnimationFrame(tick);
+const entry=new URLSearchParams(location.search);
+if(entry.get('signup')==='1'){
+    screen('auth');authMode(false);
+}else if(entry.get('login')==='1'){
+    screen('auth');authMode(true);
+}else{
+    try{await refreshAccount(true);}catch{screen('auth');authMode(loginMode);}
+}
