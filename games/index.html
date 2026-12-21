@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PLAYDECK · 게임 라이브러리</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c0e14;color:#f7f8fc;font:16px/1.6 "Malgun Gothic",sans-serif;word-break:keep-all}
+header{border-bottom:1px solid #242835;background:#101219}
+nav,main{width:min(1112px,90%);margin:auto}
+nav,.brand,.bar,.action,footer{display:flex;align-items:center;justify-content:space-between}
+nav{height:76px}
+.brand{gap:11px;font:italic 1000 23px Arial;letter-spacing:-1px}
+svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.brand svg{width:38px;height:32px;color:#c2fc69}
+button{cursor:pointer;background:none;color:#c6cbda;font:inherit;font-size:14px;display:flex;align-items:center;gap:8px;border:0;padding:10px 0}
+button:hover{color:white}
+main{padding:clamp(36px,7vh,82px) 0 30px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(30px,3.4vw,45px);letter-spacing:-2.5px;line-height:1.3}
+.bar{margin-bottom:30px;align-items:baseline}
+.bar span,footer{color:#979fb1;font-size:14px}
+.bar b{color:#c2fc69}
+section{display:grid;grid-template-columns:repeat(2,1fr);gap:26px}
+a{--tone:#ffbf72;position:relative;isolation:isolate;overflow:hidden;border-radius:20px;border:1px solid #323744;background:#191c25;color:inherit;text-decoration:none;display:flex;flex-direction:column;transition:border-color .22s}
+a+a{--tone:#c3adff}
+figure{position:relative;margin:0;aspect-ratio:1.73;overflow:hidden}
+img,figure:after{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .55s}
+figure:after{content:"";background:linear-gradient(transparent 52%,#191c25)}
+a:hover img,a:focus-visible img{transform:scale(1.045)}
+a:hover,a:focus-visible{border-color:var(--tone)}
+.tag{position:absolute;left:22px;top:21px;background:#0c0e14de;font-size:13px;font-weight:700;border-radius:7px;padding:5px 12px;color:var(--tone)}
+article{margin-top:-36px;padding:0 clamp(21px,2.6vw,34px) 28px;position:relative;display:flex;flex:1;flex-direction:column}
+small{color:var(--tone);font:700 12px Arial;letter-spacing:2px}
+h2{font-size:clamp(28px,3vw,37px);letter-spacing:-2px;margin:4px 0 8px}
+p{color:#b6bccb;line-height:1.75;letter-spacing:-.45px;margin-bottom:26px}
+.action{margin-top:auto;border-top:1px solid #333743;padding-top:22px;font-size:13px;color:#afb6c6;gap:10px}
+strong{display:flex;align-items:center;gap:10px;border-radius:9px;padding:11px 20px;background:var(--tone);color:#11131c;font-size:15px}
+strong svg{width:16px;height:16px;fill:currentColor;stroke:none}
+footer{justify-content:center;gap:9px;margin-top:28px;font-size:13px}
+footer{flex-wrap:wrap}
+footer a{display:inline;color:#c3adff;text-decoration:underline;text-underline-offset:4px;background:none;border:0;border-radius:0}
+dialog{width:min(430px,90%);border:1px solid #414554;border-radius:18px;padding:26px;background:#191c25;color:white}
+dialog::backdrop{background:#000b}
+dialog h2{font-size:23px;margin:0}
+dialog p{margin:14px 0 0;font-size:15px}
+dialog button{margin-left:auto;color:#c2fc69}
+@media(max-width:760px){section{grid-template-columns:1fr}main,nav{max-width:540px}nav{height:62px}.bar{margin-bottom:22px}p{font-size:15px}strong{padding:10px 14px}footer{align-items:start}footer svg{flex-shrink:0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<header><nav>
+<div class="brand"><svg viewBox="0 0 36 30" aria-hidden="true"><path stroke-width="3" d="M12 5h12q6 0 8 10l2 8q-1 7-9-2H11q-8 9-9 2l2-8Q6 5 12 5Z"/><path d="M9 13h6m-3-3v6m11-1h.3m3-4h.3" stroke-width="2.6"/></svg>PLAYDECK</div>
+<button onclick="document.querySelector('dialog[aria-labelledby=help]').showModal()"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3l-1 1v1m0 3h.01"/></svg>실행 안내</button>
+</nav></header>
+<main>
+<div class="bar"><h1>게임 라이브러리</h1><span>전체 <b>2</b>개</span></div>
+<section aria-label="게임 선택">
+<a href="#iron" onclick="event.preventDefault();document.getElementById('iron').showModal()">
+<figure><img src="iron.webp" alt="눈 덮인 산길을 달리는 전차"><span class="tag">전차 전략</span></figure>
+<article><small>IRON SQUAD</small><h2>아이언 스쿼드</h2>
+<p>서로 다른 역할을 맡은 전차 네 대를 지휘하세요. 전투 보상으로 기체를 강화하며 사계절의 전장을 돌파하세요.</p>
+<div class="action">PC 전용<strong>실행 안내</strong></div></article>
+</a>
+<a href="https://nicejeen67.github.io/eareal-play/">
+<figure><img src="../stages/01/map.webp" alt="보랏빛 하늘 아래 펼쳐진 어리얼의 환승역"><span class="tag">액션 RPG</span></figure>
+<article><small>THE RIFT OF EAREAL</small><h2>어리얼의 틈</h2>
+<p>다섯 전사 중 한 명을 선택해 포털을 건너세요. 전용 무기와 특수 기술로 10단계 전장의 보스에 도전하세요.</p>
+<div class="action">온라인 · 클라우드 저장<strong><svg viewBox="0 0 16 16"><path d="M3 1v14l12-7Z"/></svg>게임 시작</strong></div></article>
+</a>
+</section>
+<footer>어리얼의 틈은 온라인 테스트 중입니다. 아이언 스쿼드는 게임 파일이 설치된 PC에서 실행하세요.</footer><dialog id="iron" aria-labelledby="iron-title"><h2 id="iron-title">아이언 스쿼드 실행 안내</h2><p>게임이 설치된 PC에서 Start_Games.bat를 실행한 다음 게임 선택 화면에서 아이언 스쿼드를 누르세요. 가입 후 관리자 승인이 필요합니다.</p><form method="dialog"><button>닫기</button></form></dialog>
+</main>
+<dialog aria-labelledby="help"><h2 id="help">게임 실행 안내</h2>
+<p><b>어리얼의 틈 온라인판</b>은 인터넷에 연결한 뒤 게임 시작을 누르세요. 진행 기록은 Supabase에 저장됩니다.</p>
+<p><b>아이언 스쿼드와 어리얼의 틈 PC 저장본</b>은 Node.js 24 이상과 Python 3.11 이상이 설치된 PC에서 <b>Start_Games.bat</b>를 더블클릭하세요. 게임 중에는 실행 창을 열어 두세요.</p>
+<p>어리얼의 틈 PC 저장본과 온라인판의 진행 기록은 서로 자동으로 동기화되지 않습니다.</p>
+<form method="dialog"><button>닫기</button></form></dialog>
+</html>
