@@ -139,7 +139,7 @@ function burrowPosition(g,now){
 }
 const gameTime=()=>game?.readyTime??performance.now()*gameSpeed;
 const inputs=new Set();
-import {createChat} from './chat.js?v=6';
+import {createChat} from './chat.js?v=room1';
 const chat=createChat(api,inputs,openAlliance);
 const effects=[];
 const loot=[];
@@ -205,7 +205,11 @@ function screen(id){
     for(const key of ['auth','password-panel','lobby','ready','battle'])$(key).hidden=key!==id;
     $('account-actions').hidden=!me;
     isBattle=id==='battle';
-    chat.start(isBattle?game:null,player?.id,me?.id);
+    const waiting=id==='ready';
+    if(waiting)$('room-chat').append($('chat'));
+    else if($('room-chat').contains($('chat')))$('battle').insertBefore($('chat'),$('battle').querySelector('.utilities'));
+    $('chat').setAttribute('aria-label',waiting?'대기실 전체 채팅':'전장 채팅');
+    chat.start(isBattle||waiting?game:null,player?.id,me?.id,waiting);
     document.body.classList.toggle('playing',isBattle);
     document.body.classList.toggle('preparing',id==='ready');
     (isBattle?$('guide-panel'):document.querySelector('.hero-banner')).append($('account-actions'));
@@ -333,20 +337,23 @@ function lobby(){
     if(current&&me.testTravel)testStage.value=testerForm(current.stage)?'transformed':String(current.stage);
     preBattleWeapons($('lobby-weapons'),current,me.weaponStock?.[current?.id]);
     $('start-stage').disabled=$('lobby-buy').disabled=!current;
-    $('start-stage').textContent='출전 준비 · '+(current?.stage??1)+'단계';
+    $('start-stage').textContent='개인 정비 대기실 · '+(current?.stage??1)+'단계';
     if(me.testTravel&&!current)$('start-stage').textContent='캐릭터를 선택하세요';
     $('add-panel').hidden=me.testTravel||me.players.length>=3;$('add-panel').open=false;
     roleFields('add-roles','add-detail',me.players.map(p=>p.role));
 }
-async function refreshAccount(enterBattle=false,signup=false){
+async function refreshAccount(enterBattle=false){
     me=await api('/me');
     if(!me.armoryEquipment)return returnToLogin('무기고 업데이트를 적용하려면 운영자에게 서버 업데이트를 요청하세요.');
     if(me.mustChange){passwordPanel(true);return;}
-    if(me.testTravel&&enterBattle)selected=null;
+    if(enterBattle){
+        let last;
+        try{last=localStorage.getItem('eareal.last.'+me.id);}catch{}
+        selected=me.players.find(p=>String(p.id)===last)?.id??me.players[0]?.id;
+    }
     lobby();
-    if(me.testTravel)return;
-    if(enterBattle&&selected&&(signup||me.players.length===1))await start(false,!signup);
-    else if(enterBattle&&!selected)notice('lobby-status','전장에 입장하려면 플레이어를 먼저 추가하세요.');
+    if(enterBattle&&selected)await start(false,true);
+    else if(enterBattle)notice('lobby-status','개인 정비 대기실에 입장하려면 캐릭터를 추가하세요.');
 }
 function passwordPanel(required){
     screen('password-panel');
@@ -437,7 +444,7 @@ $('signup').addEventListener('submit',async event=>{
         history.replaceState(null,'',result.signedIn?'./':'./?login=1');
         event.target.reset();roleFields('signup-roles','signup-detail');authMode(true);
         if(result.signedIn){
-            await refreshAccount(true,true);
+            await refreshAccount(true);
         }else notice('auth-status',result.message??'가입이 완료되었습니다. 로그인해 주세요.');
     }catch(e){notice('auth-status',e.message);}
     finally{submit.disabled=false;}
@@ -457,7 +464,7 @@ $('password-form').addEventListener('submit',async event=>{
 });
 $('add-player').addEventListener('submit',async event=>{
     event.preventDefault();
-    try{await api('/player/add',Object.fromEntries(new FormData(event.target)));await refreshAccount();}
+    try{await api('/player/add',Object.fromEntries(new FormData(event.target)));await refreshAccount(!me.players.length);}
     catch(e){if(!sessionError(e))notice('lobby-status',e.message);}
 });
 
@@ -1126,7 +1133,7 @@ function renderReady(){
         const line=node('div',a.key+'　'+s[slot]);
         line.append(node('small',status));magic.append(line);
     }
-    notice('ready-bag','보관함 '+player.inventory.length+'/'+inventoryLimit());
+    notice('ready-bag','보관소 '+player.inventory.length+'/'+inventoryLimit());
     notice('ready-status',g.over?'체력이 소진되었습니다. 출전하면 시작 지점에서 다시 시작합니다.':
         '무기와 방어구는 개인 무기고에서 착용하세요. 보관함에는 음식과 마법시약만 넣을 수 있습니다.');
     notice('ready-enter',g.stage.number+'단계 전장 '+(g.over?'다시 시작':'입장')+'　›');
@@ -1313,7 +1320,7 @@ async function start(restart=false,prepare=false,transition=!restart&&!prepare,t
             cleared?'클리어한 전장입니다. 단계 이동 버튼을 사용할 수 있습니다.':game.district.field?'사방으로 이어진 전장 · M 지도에서 광장을 누르면 달려갑니다.':'저장된 전투를 이어서 시작했습니다.');
         if(testBoss)notice('battle-status',areaName(game.area)+' · '+stage.boss.name+' · '+stage.boss.hits+'타 적중 시 승리');
         if(prepare){
-            game.resumeFromStorage=Boolean(saved)&&!game.over;
+            try{localStorage.setItem('eareal.last.'+me.id,String(player.id));}catch{}
             screen('ready');renderReady();window.scrollTo(0,0);
         }
         else if(transition)await crossRift(game);
@@ -2969,7 +2976,7 @@ function battleKey(event){
 }
 addEventListener('keydown',event=>{
     if(event.target.closest?.('#chat'))return;
-    if(event.key==='Enter'&&isBattle&&!menuOpen()&&!event.repeat&&!event.isComposing){
+    if(event.key==='Enter'&&(isBattle||(!$('ready').hidden&&!event.target.closest?.('button,select,input,textarea,a')))&&!menuOpen()&&!event.repeat&&!event.isComposing){
         event.preventDefault();chat.focus();return;
     }
     const key=battleKey(event);
@@ -3278,14 +3285,6 @@ function showStorage(panel){
         cancelStep();
         g.target=null;g.path=[];g.pursuit=[];g.aim=0;g.chain=null;
         g.hero.walking=false;
-    }else if(g.readyTime&&g.resumeFromStorage){
-        panel.addEventListener('close',async()=>{
-            // A deposit or equipment change can still be in flight when Esc is pressed.
-            while(game===g&&g.readyTime&&!g.leaving&&!menuOpen()&&busy)
-                await new Promise(resolve=>setTimeout(resolve,50));
-            if(game===g&&g.readyTime&&!g.leaving&&!menuOpen()&&!$('ready').hidden)
-                await enterPreparedBattle();
-        },{once:true});
     }
     panel.showModal();
 }

@@ -3,7 +3,7 @@ import {appendMessage,setupEmotes} from './emotes.js';
 export function createChat(api,inputs,openAlliance){
     const el=name=>document.getElementById('chat-'+name);
     const log=el('log'),input=el('input'),status=el('status'),form=el('form');
-    let game,player,loginId,room,timer,channel='all';
+    let game,player,loginId,room,timer,waiting=false,channel='all';
     const legacyStarts=new Map();
     const closeEmotes=setupEmotes(input,el('picker'),el('emotes'));
     let folded=matchMedia('(max-width:1050px),(max-height:600px)').matches;
@@ -14,7 +14,7 @@ export function createChat(api,inputs,openAlliance){
 
     function select(next){
         closeEmotes();
-        clearInterval(timer);
+        clearTimeout(timer);
         room=null;
         channel=next;
         log.replaceChildren();
@@ -45,7 +45,14 @@ export function createChat(api,inputs,openAlliance){
             polling=false;
         }
         poll();
-        timer=setInterval(poll,1200);
+        // Spread idle lobby reads over time, even after a simultaneous sign-in.
+        const activeRoom=room;
+        function schedule(){
+            if(room!==activeRoom)return;
+            const delay=waiting?(document.activeElement===input?2200:5000)+Math.random()*1000:1200;
+            timer=setTimeout(async()=>{await poll();schedule();},delay);
+        }
+        schedule();
     }
 
     async function exchange(message){
@@ -114,7 +121,10 @@ export function createChat(api,inputs,openAlliance){
     el('close').onclick=()=>{el('close').blur();folded=true;select(channel);};
     el('open').onclick=()=>{folded=false;select(channel);el('open').blur();};
     return {
-        start(g,id,userId){
+        start(g,id,userId,inRoom=false){
+            waiting=inRoom;
+            if(waiting)folded=false;
+            el('alliance').hidden=waiting;
             if(!userId||loginId!==userId)legacyStarts.clear();
             game=g;player=id;loginId=userId;select('all');
         },

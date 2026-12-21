@@ -15,8 +15,8 @@ if (location.protocol === 'file:') {
 <link rel="stylesheet" href="./style.css?v=login-3">
 <link rel="stylesheet" href="./evolution.css">
 <link rel="stylesheet" href="./battle.css?v=chat3">
-<link rel="stylesheet" href="./ready.css?v=prebuy-2">
-<script type="module" src="./game.js?v=chat6"></script>
+<link rel="stylesheet" href="./ready.css?v=room1">
+<script type="module" src="./game.js?v=room1"></script>
 </head>
 <body>
 <main>
@@ -79,14 +79,15 @@ if (location.protocol === 'file:') {
  <p id="lobby-status" class="notice" role="status"></p>
 </section>
 <section id="ready" hidden aria-labelledby="ready-title">
- <div class="ready-art">
+ <div class="room-left"><div class="ready-art">
   <div id="ready-stage"></div>
   <canvas width="880" height="920" id="ready-body" role="img" aria-label="장비를 착용한 캐릭터 전신"></canvas>
   <div class="ready-plinth"></div>
   <div id="ready-place"></div>
  </div>
+ <div id="room-chat"><h3>전체 채팅</h3><small>대기실과 전장의 모든 플레이어가 함께 대화합니다.</small></div></div>
  <div class="ready-info">
-  <div class="flex"><strong id="ready-title">출전 준비</strong><button id="ready-switch">캐릭터 선택</button></div>
+  <div class="flex"><strong id="ready-title">개인 정비 대기실</strong><button id="ready-switch">캐릭터 선택</button></div>
   <div class="flex ready-name"><h2 id="ready-name"></h2><strong id="ready-coins"></strong></div>
   <div class="ready-meters">
    <label>체력 <span id="ready-health"></span><progress id="ready-hp"></progress></label>
@@ -96,14 +97,14 @@ if (location.protocol === 'file:') {
   <div id="ready-gear"></div>
   <div id="ready-weapons"></div>
   <div id="ready-magic"></div>
-  <strong class="ready-shop-title">전장 매장 · 출전 전 구매</strong>
+  <strong class="ready-shop-title">매장 · 물품 구매</strong>
   <div class="ready-actions" id="ready-shop">
    <button id="ready-buy" data-type="무기">무기</button><button data-type="방어">방어용품</button>
    <button data-type="음식">음식</button><button data-type="마법">마법약</button>
   </div>
   <div class="ready-actions ready-storage">
    <button id="ready-sell">물품 판매</button>
-   <button id="ready-bag">보관함</button><button id="ready-armory">개인 무기고</button>
+   <button id="ready-bag">보관소</button><button id="ready-armory">개인 무기고</button>
   </div>
   <p id="ready-status" role="status"></p>
   <button id="ready-enter" class="primary">전장 입장</button>
