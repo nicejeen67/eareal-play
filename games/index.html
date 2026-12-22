@@ -56,6 +56,9 @@ dialog button{margin-left:auto;color:#c2fc69}
 .previews button:is(:hover,:focus-visible){color:white;border-color:var(--tone)}
 #preview:has(video[src]){width:min(960px,96vw);padding:12px}
 #preview form{display:flex;align-items:center;gap:12px}
+#soundToggle{margin-left:auto;white-space:nowrap;color:#c3adff}
+#soundToggle[hidden]{display:none}
+#soundToggle:not([hidden])+button{margin-left:0;white-space:nowrap}
 #preview h2{font-size:18px;letter-spacing:-.6px}
 video{display:block;width:100%;max-height:75vh;max-height:calc(100dvh - 90px);background:black;border-radius:8px}
 video:not([src]){display:none}
@@ -96,13 +99,30 @@ video:not([src]){display:none}
 <p>어리얼의 틈 PC 저장본과 온라인판의 진행 기록은 서로 자동으로 동기화되지 않습니다.</p>
 <form method="dialog"><button>닫기</button></form></dialog>
 <dialog id="preview" aria-labelledby="previewTitle">
-<form method="dialog"><h2 id="previewTitle"></h2><button>닫기</button></form>
+<form method="dialog"><h2 id="previewTitle"></h2>
+<button type="button" id="soundToggle" hidden></button><button>닫기</button></form>
 <video controls playsinline preload="none"></video>
 <p role="status" hidden></p>
 </dialog>
 <script>
 const preview = document.querySelector('#preview');
 const player = preview.querySelector('video');
+const soundToggle = document.querySelector('#soundToggle');
+function updateSound() {
+  const silent = player.muted || player.volume === 0;
+  soundToggle.textContent = silent ? '🔇 소리 켜기' : '🔊 소리 끄기';
+  soundToggle.title = silent ? '영상 음소거 해제' : '영상 음소거';
+}
+player.addEventListener('volumechange', updateSound);
+soundToggle.onclick = () => {
+  if (player.muted || player.volume === 0) {
+    if (player.volume === 0) player.volume = 0.5;
+    player.muted = false;
+  } else {
+    player.muted = true;
+  }
+  updateSound();
+};
 const statusText = preview.querySelector('p');
 function showMessage(message) {
   statusText.textContent = message;
@@ -113,6 +133,8 @@ for (const button of document.querySelectorAll('.previews button')) {
     const game = button.closest('.card').querySelector('h2').textContent;
     preview.querySelector('h2').textContent = game + ' · ' + button.textContent;
     const src = button.dataset.src;
+    soundToggle.hidden = !src;
+    updateSound();
     showMessage(src ? '' : '준비 중입니다.');
     preview.showModal();
     if (!src) return;
