@@ -22,13 +22,13 @@ h1{font-size:clamp(30px,3.4vw,45px);letter-spacing:-2.5px;line-height:1.3}
 .bar span,footer{color:#979fb1;font-size:14px}
 .bar b{color:#c2fc69}
 section{display:grid;grid-template-columns:repeat(2,1fr);gap:26px}
-a{--tone:#ffbf72;position:relative;isolation:isolate;overflow:hidden;border-radius:20px;border:1px solid #323744;background:#191c25;color:inherit;text-decoration:none;display:flex;flex-direction:column;transition:border-color .22s}
-a+a{--tone:#c3adff}
+.card{--tone:#ffbf72;position:relative;isolation:isolate;overflow:hidden;border-radius:20px;border:1px solid #323744;background:#191c25;color:inherit;text-decoration:none;display:flex;flex-direction:column;transition:border-color .22s}
+.card+.card{--tone:#c3adff}
 figure{position:relative;margin:0;aspect-ratio:1.73;overflow:hidden}
 img,figure:after{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .55s}
 figure:after{content:"";background:linear-gradient(transparent 52%,#191c25)}
-a:hover img,a:focus-visible img{transform:scale(1.045)}
-a:hover,a:focus-visible{border-color:var(--tone)}
+.card>a:hover img,.card>a:focus-visible img{transform:scale(1.045)}
+.card:hover,.card:focus-within{border-color:var(--tone)}
 .tag{position:absolute;left:22px;top:21px;background:#0c0e14de;font-size:13px;font-weight:700;border-radius:7px;padding:5px 12px;color:var(--tone)}
 article{margin-top:-36px;padding:0 clamp(21px,2.6vw,34px) 28px;position:relative;display:flex;flex:1;flex-direction:column}
 small{color:var(--tone);font:700 12px Arial;letter-spacing:2px}
@@ -47,6 +47,18 @@ dialog p{margin:14px 0 0;font-size:15px}
 dialog button{margin-left:auto;color:#c2fc69}
 @media(max-width:760px){section{grid-template-columns:1fr}main,nav{max-width:540px}nav{height:62px}.bar{margin-bottom:22px}p{font-size:15px}strong{padding:10px 14px}footer{align-items:start}footer svg{flex-shrink:0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.card>a{display:flex;flex:1;flex-direction:column;color:inherit;text-decoration:none}
+.card article{padding-bottom:16px}
+.previews{display:flex;gap:10px;padding:0 clamp(21px,2.6vw,34px) 24px}
+.previews button{flex:1;justify-content:center;border:1px solid #414554;border-radius:9px;background:#232733;font-weight:700}
+.previews svg{color:var(--tone);width:18px;height:18px}
+.previews button:is(:hover,:focus-visible){color:white;border-color:var(--tone)}
+#preview:has(video[src]){width:min(960px,96vw);padding:12px}
+#preview form{display:flex;align-items:center;gap:12px}
+#preview h2{font-size:18px;letter-spacing:-.6px}
+video{display:block;width:100%;max-height:75vh;max-height:calc(100dvh - 90px);background:black;border-radius:8px}
+video:not([src]){display:none}
 </style>
 <header><nav>
 <div class="brand"><svg viewBox="0 0 36 30" aria-hidden="true"><path stroke-width="3" d="M12 5h12q6 0 8 10l2 8q-1 7-9-2H11q-8 9-9 2l2-8Q6 5 12 5Z"/><path d="M9 13h6m-3-3v6m11-1h.3m3-4h.3" stroke-width="2.6"/></svg>PLAYDECK</div>
@@ -55,18 +67,26 @@ dialog button{margin-left:auto;color:#c2fc69}
 <main>
 <div class="bar"><h1>게임 라이브러리</h1><span>전체 <b>2</b>개</span></div>
 <section aria-label="게임 선택">
-<a href="#iron" onclick="event.preventDefault();document.getElementById('iron').showModal()">
+<div class="card"><a href="#iron" onclick="event.preventDefault();document.getElementById('iron').showModal()">
 <figure><img src="iron.webp" alt="눈 덮인 산길을 달리는 전차"><span class="tag">전차 전략</span></figure>
 <article><small>IRON SQUAD</small><h2>아이언 스쿼드</h2>
 <p>서로 다른 역할을 맡은 전차 네 대를 지휘하세요. 전투 보상으로 기체를 강화하며 사계절의 전장을 돌파하세요.</p>
 <div class="action">PC 전용<strong>실행 안내</strong></div></article>
 </a>
-<a href="https://nicejeen67.github.io/eareal-play/">
+<div class="previews" role="group" aria-label="아이언 스쿼드 영상">
+<button><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>캐릭터 보기</button>
+<button><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M10 9v6l5-3Z"/></svg>인트로 영상</button>
+</div></div>
+<div class="card"><a href="https://nicejeen67.github.io/eareal-play/">
 <figure><img src="../stages/01/map.webp" alt="보랏빛 하늘 아래 펼쳐진 어리얼의 환승역"><span class="tag">액션 RPG</span></figure>
 <article><small>THE RIFT OF EAREAL</small><h2>어리얼의 틈</h2>
 <p>다섯 전사 중 한 명을 선택해 포털을 건너세요. 전용 무기와 특수 기술로 10단계 전장의 보스에 도전하세요.</p>
 <div class="action">온라인 · 클라우드 저장<strong><svg viewBox="0 0 16 16"><path d="M3 1v14l12-7Z"/></svg>게임 시작</strong></div></article>
 </a>
+<div class="previews" role="group" aria-label="어리얼의 틈 영상">
+<button data-src="media/Characters.mp4"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>캐릭터 보기</button>
+<button data-src="media/intro.mp4"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M10 9v6l5-3Z"/></svg>인트로 영상</button>
+</div></div>
 </section>
 <footer>어리얼의 틈은 온라인 테스트 중입니다. 아이언 스쿼드는 게임 파일이 설치된 PC에서 실행하세요.</footer><dialog id="iron" aria-labelledby="iron-title"><h2 id="iron-title">아이언 스쿼드 실행 안내</h2><p>게임이 설치된 PC에서 Start_Games.bat를 실행한 다음 게임 선택 화면에서 아이언 스쿼드를 누르세요. 가입 후 관리자 승인이 필요합니다.</p><form method="dialog"><button>닫기</button></form></dialog>
 </main>
@@ -75,4 +95,40 @@ dialog button{margin-left:auto;color:#c2fc69}
 <p><b>아이언 스쿼드와 어리얼의 틈 PC 저장본</b>은 Node.js 24 이상과 Python 3.11 이상이 설치된 PC에서 <b>Start_Games.bat</b>를 더블클릭하세요. 게임 중에는 실행 창을 열어 두세요.</p>
 <p>어리얼의 틈 PC 저장본과 온라인판의 진행 기록은 서로 자동으로 동기화되지 않습니다.</p>
 <form method="dialog"><button>닫기</button></form></dialog>
+<dialog id="preview" aria-labelledby="previewTitle">
+<form method="dialog"><h2 id="previewTitle"></h2><button>닫기</button></form>
+<video controls playsinline preload="none"></video>
+<p role="status" hidden></p>
+</dialog>
+<script>
+const preview = document.querySelector('#preview');
+const player = preview.querySelector('video');
+const statusText = preview.querySelector('p');
+function showMessage(message) {
+  statusText.textContent = message;
+  statusText.hidden = !message;
+}
+for (const button of document.querySelectorAll('.previews button')) {
+  button.onclick = () => {
+    const game = button.closest('.card').querySelector('h2').textContent;
+    preview.querySelector('h2').textContent = game + ' · ' + button.textContent;
+    const src = button.dataset.src;
+    showMessage(src ? '' : '준비 중입니다.');
+    preview.showModal();
+    if (!src) return;
+    player.src = src;
+    player.play().catch(error => {
+      if (error.name === 'NotAllowedError') showMessage('재생 버튼을 눌러 주세요.');
+    });
+  };
+}
+player.onplaying = () => showMessage('');
+player.onerror = () => showMessage('영상을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
+preview.onclose = () => {
+  if (!player.hasAttribute('src')) return;
+  player.pause();
+  player.removeAttribute('src');
+  player.load();
+};
+</script>
 </html>
