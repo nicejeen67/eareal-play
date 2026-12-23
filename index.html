@@ -16,12 +16,12 @@ if (location.protocol === 'file:') {
 <link rel="stylesheet" href="./evolution.css">
 <link rel="stylesheet" href="./battle.css?v=chat3">
 <link rel="stylesheet" href="./ready.css?v=room1">
-<script type="module" src="./game.js?v=monsters6"></script>
+<script type="module" src="./game.js?v=pursuit7"></script>
 </head>
 <body>
 <main>
 <header class="hero-banner">
- <div><p class="muted">The Rift of Eareal</p><h1>어리얼의 틈</h1><p>1~10단계 캠페인 · 협력 전투 v6</p></div>
+ <div><p class="muted">The Rift of Eareal</p><h1>어리얼의 틈</h1><p>1~10단계 캠페인 · 협력 전투 v7</p></div>
  <div id="account-actions" class="flex" hidden><a class="action-link" href="./?signup=1#signup">다른 계정 회원가입</a><button type="button" id="logout">로그아웃</button></div>
 </header>
 <section id="auth" class="card">
@@ -204,7 +204,7 @@ if (location.protocol === 'file:') {
 </dialog>
 <dialog id="guide-panel" class="glass">
  <div class="flex"><h2>메뉴</h2><form method="dialog"><button>닫기</button></form></div>
- <p id="coop-guide" hidden>전장이나 미니맵에서 청록색 마름모로 표시된 몬스터를 눌러 함께 공격하세요. 적중 횟수에 따라 코인과 경험치가 자동 지급됩니다. 아이템은 30초 동안 누구나 먼저 주울 수 있습니다. 단계 진행은 원래 전투를 시작한 캐릭터에게만 반영됩니다. 무기는 공격할 때마다 내구도가 1씩 줄고 0이 되면 파손됩니다.</p>
+ <p id="coop-guide" hidden>전장이나 미니맵에서 청록색 마름모로 표시된 몬스터를 눌러 함께 공격하세요. 몬스터는 마지막으로 타격한 플레이어를 추격합니다. 협력 처치 보상은 적중 횟수에 따라 분배됩니다. 바닥의 코인은 누구나 Z키로 주울 수 있습니다. 아이템은 30초 동안 누구나 먼저 주울 수 있습니다. 단계 진행은 원래 전투를 시작한 캐릭터에게만 반영됩니다. 무기는 공격할 때마다 내구도가 1씩 줄고 0이 되면 파손됩니다.</p>
  <label for="effect-volume">효과음 음량 <output id="effect-value"></output></label>
  <input id="effect-volume" type="range" min="0" max="100" step="5" value="45">
  <label for="music-volume">배경음악 · 심연의 행군 <output id="music-value"></output></label>
