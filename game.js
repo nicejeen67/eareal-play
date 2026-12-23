@@ -940,7 +940,7 @@ function settleVolley(m,part){
         shot.hit=true;
         const foe=shot.enemy;
         if(!foe||foe.hp<=0||!onShotPath(shot,enemyHeight(foe)))continue;
-        strikeTarget(foe,m.damage,false);
+        strikeTarget(foe,m.damage,false,false,m.id);
         hitEffect(shot.origin,foe,m.move.color);
         if(foe.hp<=0){selectEnemy(foe);defeat(foe);}
     }
@@ -967,7 +967,7 @@ function settleSpin(m,part){
                 if(m.contacts.has(foe)||turns-m.turn<bearing)continue;
                 m.contacts.add(foe);
             }
-            strikeTarget(foe,m.damage,m.twin);
+            strikeTarget(foe,m.damage,m.twin,false,m.id);
             hitEffect(g.hero,foe,m.move.color);
             if(foe.hp<=0){
                 selectEnemy(foe);
@@ -1840,25 +1840,35 @@ function confirmMonsters(g,targets){
 }
 
 
-function assistStrike(foe,twice){
+function displayedHP(foe){
+    let hp=foe.hp;
+    for(const hit of foe.pendingHits??[])if(!hit.seq||hit.seq>foe.seq)hp-=hit.amount;
+    return Math.max(0,hp);
+}
+function assistStrike(foe,power,twice,weapon){
     const g=game,id=player.id;
+    const hit={amount:(foe.boss?1:power)*(twice?2:1)};
+    (foe.pendingHits??=new Set()).add(hit);
     foe.pending=(foe.pending??Promise.resolve()).then(async()=>{
-        for(let i=0;i<(twice?2:1);i++){
-            if(game!==g||g.over||foe.hp<=0||!sharedEnemies(g).includes(foe))return;
-            const result=await api('/stage/assist',{player:id,run:g.run,owner:foe.owner,key:foe.key,seq:foe.seq+1});
-            if(game!==g)return;
-            foe.seq=Math.max(foe.seq,result.seq);
-            foe.hp=Math.min(foe.hp,result.hp);
-            if(result.turn>=(foe.turn??0)){
-                foe.turn=result.turn;foe.victim=result.victim;
-                g.hitNotice={key:foe.key,seq:result.seq,until:performance.now()+750};
-                g.requestTargets=true;
-            }
-            if(!foe.hp&&g.enemy===foe)selectEnemy(null);
+        const wait=(foe.sentAt??-Infinity)+55-performance.now();
+        if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
+        if(game!==g||g.over||foe.hp<=0||!sharedEnemies(g).includes(foe))return;
+        hit.seq=foe.seq+1;
+        foe.sentAt=performance.now();
+        const result=await api('/stage/assist',{player:id,run:g.run,owner:foe.owner,key:foe.key,seq:hit.seq,power,twice,weapon});
+        if(game!==g)return;
+        foe.seq=Math.max(foe.seq,result.seq);
+        foe.hp=Math.min(foe.hp,result.hp);
+        if(result.turn>=(foe.turn??0)){
+            foe.turn=result.turn;foe.victim=result.victim;
+            g.hitNotice={key:foe.key,seq:result.seq,until:performance.now()+750};
+            g.requestTargets=true;
         }
+        if(!foe.hp&&g.enemy===foe)selectEnemy(null);
+
     }).catch(e=>{
         if(game===g&&!sessionError(e))notice('battle-status',e.message);
-    });
+    }).finally(()=>foe.pendingHits.delete(hit));
 }
 function receiveCombat(g,data,result){
     const c=result.coop;
@@ -1870,7 +1880,7 @@ function receiveCombat(g,data,result){
         showShare(g,c.receipt);
     }
     confirmMonsters(g,c.targets);
-    for(const {key,damage,victim,turn} of c.damage){
+    for(const {key,damage,hp,victim,turn} of c.damage){
         const foe=[g.campaignEnemy,...g.patrols].find(f=>f?.combatKey===key);
         if(foe)setPursuit(foe,victim,turn);
         if(!foe||foe.hp<=0||g.fighting||g.over||damage<=(foe.applied??0))continue;
@@ -1878,7 +1888,7 @@ function receiveCombat(g,data,result){
         foe.applied=damage;
         if(foe.boss){
             for(let i=0;i<delta&&foe.hp>0;i++)strikeTarget(foe,1,false,true);
-        }else foe.hp-=delta;
+        }else foe.hp=hp===0?0:foe.hp-delta;
         hitEffect(pursuitPoint(foe)??g.hero,foe,'#70ffe2');
         if(foe.hp<=0){selectEnemy(foe);defeat(foe);}
     }
@@ -2035,11 +2045,11 @@ function followRoute(now,dt,speed,goal){
     }
 }
 // Boss life is measured in successful contacts, regardless of attack power.
-function strikeTarget(foe,power,twice=gameTime()<game.twinUntil,assisted=false){
+function strikeTarget(foe,power,twice=gameTime()<game.twinUntil,assisted=false,weapon=null){
     if(!(power>0)||foe.hp<=0)return;
     if(foe.owner){
         impactSound(foe.boss,twice);
-        assistStrike(foe,twice);
+        assistStrike(foe,power,twice,weapon);
         return;
     }
     if(!assisted){
@@ -2283,7 +2293,7 @@ function resolveWeapon(motion,now,twice){
         motion[pass]=true;
         if(motion.closeMoon&&(distance(game.hero,enemy)>closeMoonRange(motion.height)||!canTravel(game.hero,enemy)))continue;
         if(enemy===game.enemy&&canAttack()&&onShotPath(motion,enemyHeight(enemy))){
-            strikeTarget(enemy,motion.damage,twice);
+            strikeTarget(enemy,motion.damage,twice,false,motion.id);
             if(motion.id==='w2')enemy.mark=now+3000;
             if(!enemy.owner&&motion.id==='w4'&&enemy.hp>0&&!enemy.boss){
                 const gap=Math.max(1,distance(game.hero,enemy));
@@ -2994,7 +3004,7 @@ function draw(now){
             ctx.fillText('마비 '+seconds+'초',0,-16);
         }
         ctx.fillStyle='#201521cc';ctx.fillRect(-16,-6,32,3);
-        ctx.fillStyle='#df6e57';ctx.fillRect(-16,-6,32*Math.max(0,foe.hp)/foe.health,3);
+        ctx.fillStyle='#df6e57';ctx.fillRect(-16,-6,32*displayedHP(foe)/foe.health,3);
         ctx.fillStyle='#ffede5';ctx.textAlign='center';ctx.font='600 4.5px system-ui';
         ctx.fillText(foe.name,0,-9);
         ctx.restore();
