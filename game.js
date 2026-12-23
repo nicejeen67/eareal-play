@@ -603,7 +603,7 @@ function showAllies(){
     const near=$('ally-near');
     near.replaceChildren();
     for(const peer of g.roster??[]){
-        const row=node('div'),title=node('strong',roles[peer.role].name+' #'+peer.id+' · '+peer.form+'단계 복장');
+        const row=node('div'),title=node('strong',peer.userId??'');
         row.style.cssText='background:#172637;border-radius:10px;padding:.7em;margin:.5em 0';
         const gear=node('div',[items[peer.equipped]?.name??'기본 공격',...Object.values(peer.armor).map(id=>items[id]?.name)].join(' · '));
         gear.style.color='#ffdf9e';
@@ -624,7 +624,7 @@ function showAllies(){
         const label=node('label'),check=node('input');
         check.type='checkbox';check.value=ally.id;check.disabled=!choose;
         check.checked=choose&&g.companions.includes(ally.id);
-        label.append(check,document.createTextNode(' '+roles[ally.role].name+' #'+ally.id));box.append(label);
+        label.append(check,document.createTextNode(' '+(ally.userId??'')));box.append(label);
     }
     if(!g.allies.length)box.append(node('p','같은 구역에 접속 중인 동맹이 없습니다.'));
     $('ally-choose').hidden=!choose;
@@ -1016,7 +1016,7 @@ function hud(){
     if(!game||!player)return;
     if(game.readyTime)return renderReady();
     renderQuickBag();
-    $('hero-name').textContent=roles[player.role].name;
+    $('hero-name').textContent=me.id;
     const portrait=$('portrait').querySelector('img');
     setPortrait(portrait,player.role,game.formStage);
     $('hp').max=game.stats.hp;$('hp').value=game.hp;notice('hp-number',Math.ceil(game.hp)+' / '+game.stats.hp);
@@ -1746,11 +1746,13 @@ function addPatrol(now,entry,from=null){
     return kind;
 }
 // A shared monster belongs to one run. Only that run can settle the kill.
-function combatTargets(g){
+function combatTargets(g,report=false){
     return [g.campaignEnemy,...g.patrols].filter(f=>f?.hp>0).map(f=>{
         if(!f.combatKey)g.requestTargets=true;
         f.combatKey??=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
-        return {key:f.combatKey,kind:f.boss?'boss':f.patrol?'patrol':'main',
+        const contact=report&&f.justHit?f.contacts:undefined;
+        if(report)f.justHit=false;
+        return {contact,key:f.combatKey,kind:f.boss?'boss':f.patrol?'patrol':'main',
             focus:g.enemy===f&&!!(g.aim||g.motion||g.chain||f.contacts),face:f.face,
             turn:f.turn??0,hitTurn:f.hitTurn,swing:f.motion?{at:Math.floor(f.motion.start),dx:f.motion.dx,dy:f.motion.dy}:undefined,
             slot:stageEnemies.findIndex(e=>e.art===f.art),...storagePoint(f,g.scale),
@@ -1929,14 +1931,15 @@ function progressPayload(){
     for(const field of ['guardReduction','rangeBoost','fastBoost','slowResist','dmgBoost'])snapshot[field]=game[field];
     snapshot.quickCharge=game.quickCharge;
     snapshot.shieldValue=game.shield*100/game.stats.hp;
-    return {player:player.id,run:game.run,coop:1,social:1,publicCoins:true,appearance:{face:game.face,fly:!!game.flying,form:game.formStage,shot:game.publicShot},targets:combatTargets(game),snapshot,revision:game.revision,alliance:game.alliance,savedAt:Date.now(),leaving:!!game.leaving};
+    return {player:player.id,run:game.run,coop:1,social:1,publicCoins:true,appearance:{face:game.face,fly:!!game.flying,form:game.formStage,shot:game.publicShot},targets:combatTargets(game,true),snapshot,revision:game.revision,alliance:game.alliance,savedAt:Date.now(),leaving:!!game.leaving};
 }
 async function saveProgress(force=false,enterBoss=false,partyAction){
     const now=gameTime();
     const g=game;
     if(!g)return;
     const changed=[g.campaignEnemy,...g.patrols].some(f=>f?.hp>0&&!f.combatKey);
-    const interval=g.requestTargets||changed?110:g.nearby?.length||g.shared?.length?320:g.alliance?560:1000;
+    const contact=[g.campaignEnemy,...g.patrols].some(f=>f?.hp>0&&f.justHit);
+    const interval=contact?0:g.requestTargets||changed?80:g.nearby?.length||g.shared?.length?200:g.alliance?560:1000;
     if(!force&&(g.stepping||now-lastSave<interval))return;
     const data=progressPayload();
     if(!data)return false;
@@ -2040,6 +2043,7 @@ function strikeTarget(foe,power,twice=gameTime()<game.twinUntil,assisted=false){
         return;
     }
     if(!assisted){
+        foe.justHit=true;
         foe.hitTurn=foe.turn??0;
         game.requestTargets=true;
     }
@@ -2571,7 +2575,11 @@ function update(now,dt){
     }
     updateResources(g,now);
     if(g.potion)updateStopPotion(g,now);
-    if(menuOpen()||g.stepping)return;
+    if(menuOpen()||g.stepping){
+        // A local menu cannot pause the fight on another player's screen.
+        for(const foe of livingEnemies())if(pursuitPoint(foe))updateEnemy(foe,h,now,dt);
+        return;
+    }
     if(g.burrow){
         if(now-g.burrow.start<burrowDuration)return;
         const target=g.burrow.target;
@@ -2640,7 +2648,7 @@ function update(now,dt){
     if(!passing&&!g.motion?.spin&&!g.motion?.weapon&&!g.motion?.special&&nearbyGate&&nearbyGate.to!==g.entryGate&&!g.fighting&&!busy){crossDistrict(nearbyGate);return;}
     for(const foe of livingEnemies()){
         if(g.over)break;
-        if(!g.fighting)updateEnemy(foe,h,now,dt);
+        if(!g.fighting||pursuitPoint(foe))updateEnemy(foe,h,now,dt);
     }
     if(!g.area&&g.clear&&g.stage.portal){
         const portal=g.portal;
@@ -3051,8 +3059,8 @@ function draw(now){
                 ctx.fillStyle='#101b26';ctx.fillRect(-14,-height-5,28,2);
                 ctx.fillStyle=color;ctx.fillRect(-14,-height-5,28*actor.hp/100,2);
             }
-            nameTag((g.allies.some(a=>a.id===actor.id)?'동맹 ':'')+roles[actor.role].name+' #'+actor.id+
-                (id?' · '+items[id].name:''),0,-height-8,color,7);
+            const userId=g.roster?.find(p=>p.id===actor.id)?.userId;
+            if(userId)nameTag(userId,0,-height-8,color,7);
             ctx.restore();
         }else foeDraw(actor);
     }
