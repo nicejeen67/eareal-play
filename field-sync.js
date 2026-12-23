@@ -64,6 +64,11 @@ export function createFieldSync(url,roles,world,scalePoint,loadArt,readTargets,w
                 spin:shot.spin===true,step:Number.isInteger(shot.step)&&shot.step>=0&&shot.step<5?shot.step:0};
             peer.attackUntil=now+450;
         }
+        // A broadcast can only request a server refresh, never select a victim.
+        if(live&&data.hit&&peer.hit!==data.hit&&typeof data.hit==='string'&&data.hit.length<=56&&
+           [g.campaignEnemy,...g.patrols].some(f=>f?.combatKey&&data.hit.startsWith(f.combatKey+':'))){
+            peer.hit=data.hit;g.requestTargets=true;
+        }
         if(live&&Array.isArray(data.monsters))readTargets?.(g,id,data.monsters.slice(0,6),{x,y});
         if(livePosition)return;
         if(Math.hypot(peer.x-target.x,peer.y-target.y)>180)Object.assign(peer,target);
@@ -135,6 +140,7 @@ export function createFieldSync(url,roles,world,scalePoint,loadArt,readTargets,w
         const newShot=g.publicShot&&g.publicShot.seq!==lastShot;
         if((!newShot&&now-sentAt<200)||socket.bufferedAmount>8192)return;
         const state={id:p.id,role:p.role,x:Math.round(g.hero.x/g.scale),y:Math.round(g.hero.y/g.scale),
+            hit:g.hitNotice?.until>now?g.hitNotice.key+':'+g.hitNotice.seq:undefined,
             monsters:writeTargets?.(g),
             equipped:p.equipped??null,form:g.formStage,shot:g.publicShot,face:g.face===-1?-1:1,attack:!!g.motion,fly:!!g.flying,hp:Math.ceil(100*g.hp/g.stats.hp)};
         const key=JSON.stringify(state);

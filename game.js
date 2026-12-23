@@ -146,7 +146,7 @@ function burrowPosition(g,now){
 const gameTime=()=>game?.readyTime??performance.now()*gameSpeed;
 const inputs=new Set();
 import {createChat} from './chat.js?v=party4';
-import {createFieldSync} from './field-sync.js?v=hunt8';
+import {createFieldSync} from './field-sync.js?v=field9';
 const fieldSync=createFieldSync(typeof fieldSocketURL==='undefined'?null:fieldSocketURL,roles,WORLD,scalePoint,(peer,stage)=>{
     loadStageOutfit(peer.role,stage).then(art=>{if(peer.form===stage)peer.outfit=art;});
     loadGaits(peer.role,stage);
@@ -567,7 +567,7 @@ async function executeStep(point,ambushTarget=null){
     busy=true;g.stepping=true;
     if(ambushTarget){
         inputs.clear();g.aim=0;g.chain=null;g.target=null;g.path=[];
-        notice('battle-status','지하 기습 · '+ambushTarget.name+' 추적 중');
+        notice('battle-status','지하 기습 · '+ambushTarget.name);
     }
     try{
         const revision=g.revision;
@@ -1752,7 +1752,7 @@ function combatTargets(g){
         f.combatKey??=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
         return {key:f.combatKey,kind:f.boss?'boss':f.patrol?'patrol':'main',
             focus:g.enemy===f&&!!(g.aim||g.motion||g.chain||f.contacts),face:f.face,
-            swing:f.motion?{at:Math.floor(f.motion.start),dx:f.motion.dx,dy:f.motion.dy}:undefined,
+            turn:f.turn??0,hitTurn:f.hitTurn,swing:f.motion?{at:Math.floor(f.motion.start),dx:f.motion.dx,dy:f.motion.dy}:undefined,
             slot:stageEnemies.findIndex(e=>e.art===f.art),...storagePoint(f,g.scale),
             counter:f.counter,max:f.health,hp:f.hp,hits:f.contacts??0,applied:f.applied??0};
     });
@@ -1760,7 +1760,7 @@ function combatTargets(g){
 function showShare(g,r){
     if(!r||g.receipt===r.key)return;
     g.receipt=r.key;
-    g.shareText='협력 처치 · 내 적중 '+r.hits+'/'+r.total+' · '+r.coins+'코인 · 경험치 +'+r.xp;
+    g.shareText='처치 · 경험치 +'+r.xp;
     g.shareUntil=performance.now()+5000;
     notice('battle-status',g.shareText);
 }
@@ -1785,7 +1785,9 @@ function peerMonster(g,t,f){
         f.lastSwing=swing.at;
         f.motion={start:gameTime(),length:f.boss?950:750,dx:swing.dx,dy:swing.dy,hit:false};
     }else if(!swing)f.motion=null;
-    Object.assign(f,scalePoint(t,g.scale));
+    const pos=scalePoint(t,g.scale);
+    f.walking=Number.isFinite(f.x)&&distance(f,pos)>.3;
+    Object.assign(f,pos);
     return f;
 }
 function streamMonsters(g,owner,rows,origin){
@@ -1796,7 +1798,7 @@ function streamMonsters(g,owner,rows,origin){
         if(!row||!Number.isInteger(row.slot)||row.slot<0||row.slot>=stageEnemies.length||
            !['main','patrol','boss'].includes(row.kind)||typeof row.key!=='string'||!/^[a-f0-9-]{32,36}$/.test(row.key)||
            !Number.isInteger(row.max)||row.max<1||row.max>10000||!Number.isFinite(row.hp)||row.hp<=0||row.hp>row.max||
-           !Number.isFinite(row.x)||!Number.isFinite(row.y)||Math.hypot(row.x-origin.x,row.y-origin.y)>1000||
+           !Number.isFinite(row.x)||!Number.isFinite(row.y)||
            distance(scalePoint(row,g.scale),g.hero)>960*g.scale||next.length>=36)continue;
         const old=previous.find(f=>f.owner===owner&&f.key===row.key);
         const f=peerMonster(g,{...row,owner},old);
@@ -1806,16 +1808,20 @@ function streamMonsters(g,owner,rows,origin){
         if(!f.confirmedTarget)f.hp=row.hp;
         next.push(f);
     }
+    // A partial movement packet must not cancel a server-confirmed attack.
+    for(const f of previous)if(f.owner===owner&&f.confirmedTarget&&!next.includes(f))next.push(f);
     g.shared=next;g.sharedArea=g.area;
 }
 function confirmMonsters(g,targets){
     const previous=sharedEnemies(g),next=[],now=performance.now();
     for(const t of targets){
         const old=previous.find(f=>f.owner===t.owner&&f.key===t.key);
+        if(old&&t.turn<(old.turn??0)){next.push(old);continue;}
         const f=old&&now-old.liveAt<700?old:peerMonster(g,t,old);
         if(!f)continue;
         f.updated=now;f.confirmedTarget=true;
-        f.victim=t.victim;
+
+        f.turn=t.turn;f.victim=t.victim;
         receiveCounter(g,t);
         f.seq=Math.max(f.seq,t.seq);
         f.hp=Math.min(f.hp,t.hp);
@@ -1841,7 +1847,11 @@ function assistStrike(foe,twice){
             if(game!==g)return;
             foe.seq=Math.max(foe.seq,result.seq);
             foe.hp=Math.min(foe.hp,result.hp);
-            notice('battle-status','협력 적중 '+foe.seq+'회 · '+foe.name+' 남은 체력 '+foe.hp);
+            if(result.turn>=(foe.turn??0)){
+                foe.turn=result.turn;foe.victim=result.victim;
+                g.hitNotice={key:foe.key,seq:result.seq,until:performance.now()+750};
+                g.requestTargets=true;
+            }
             if(!foe.hp&&g.enemy===foe)selectEnemy(null);
         }
     }).catch(e=>{
@@ -2029,7 +2039,10 @@ function strikeTarget(foe,power,twice=gameTime()<game.twinUntil,assisted=false){
         assistStrike(foe,twice);
         return;
     }
-    if(!assisted&&foe.victim&&foe.victim!==player.id)game.requestTargets=true;
+    if(!assisted){
+        foe.hitTurn=foe.turn??0;
+        game.requestTargets=true;
+    }
     if(foe.hp>0&&power>0)impactSound(foe.boss,twice&&(foe.boss?foe.hp>1:foe.hp>power));
     for(let i=0;i<(twice?2:1)&&foe.hp>0;i++){
         if(!assisted)foe.contacts=(foe.contacts??0)+1;
@@ -2123,7 +2136,7 @@ async function defeat(enemy){
         selectEnemy(null);
         if(result.repeat&&!enemy.boss){
             selectEnemy(thisGame.patrols.find(foe=>foe.hp>0)??null);
-            notice('battle-status',enemy.name+(result.share?' 협력 처치':' 처치 · Z키로 코인 줍기'));
+            notice('battle-status',enemy.name+' 처치 · Z키로 코인 줍기');
             return;
         }
         if(result.cleared){
@@ -2152,7 +2165,7 @@ async function defeat(enemy){
                 return;
             }
             thisGame.spawnAt=performance.now()+Math.min(result.spawnDelay??respawnMs,respawnMs);
-            notice('battle-status',enemy.name+' 처치 · 다음 몹은 0.5초 뒤 등장'+(result.share?'':' · Z키로 코인 줍기'));
+            notice('battle-status',enemy.name+' 처치 · 다음 몹은 0.5초 뒤 등장'+' · Z키로 코인 줍기');
             addWeaponDrop(thisGame,result.weaponDrop,enemy,thisGame.area);
         }
     }catch(e){
@@ -2194,11 +2207,12 @@ function queueAttack(enemy){
     if(!enemy||game.over||enemy.hp<=0)return;
     if(enemy.owner&&(!enemy.confirmedTarget||game.fighting||game.motion&&game.enemy!==enemy)){
         game.joinTarget=enemy;game.joinAt=performance.now();game.requestTargets=true;
-        notice('battle-status','협력 대상 확인 중 · '+enemy.name);return;
+        return;
     }
     if(game.fighting)return;
     game.joinTarget=null;
     if(game.motion&&game.enemy!==enemy)return;
+    game.pickedEnemy=enemy;
     selectEnemy(enemy);
     game.target=null;
     game.path=[];
@@ -2372,7 +2386,7 @@ function damage(value,now){
 // The original player simulates movement. Only the server-selected victim
 // applies the blow, using that player's own defenses and status effects.
 function pursuitPoint(foe){
-    if(!foe.victim||foe.victim===player.id||performance.now()-game.partyAt>6000)return null;
+    if(!foe.victim||foe.victim===player.id)return null;
     const peer=game.roster?.find(p=>p.id===foe.victim&&p.hp>0);
     if(!peer)return null;
     const saved=scalePoint(peer,game.scale);
@@ -2414,6 +2428,7 @@ function receiveCounter(g,t){
 }
 function updateEnemy(foe,hero,now,dt){
     const other=pursuitPoint(foe);
+    if(!other&&foe.victim&&foe.victim!==player.id){foe.motion=null;return;}
     if(other)hero=other;
     const targetId=other?foe.victim:player.id;
     if(foe.motion&&foe.motion.targetId!==targetId)foe.motion=null;
@@ -2935,9 +2950,9 @@ function draw(now){
         heroHead=visual.head;
     };
     const foeDraw=foe=>{
-        if(foe.owner){
+        if(foe===g.enemy&&(g.aim||g.chain)){
             const r=enemyHeight(foe)*.58;
-            ctx.save();ctx.strokeStyle=foe===g.enemy?'#fff2a6':'#48ffe4';ctx.lineWidth=foe.focus?2:1;
+            ctx.save();ctx.strokeStyle='#fff2a6';ctx.lineWidth=1;
             ctx.beginPath();ctx.ellipse(foe.x,foe.y,r,r*.35,0,0,Math.PI*2);ctx.stroke();
             ctx.restore();
         }
@@ -2958,7 +2973,7 @@ function draw(now){
         const key=(strike?'enemy-attack-':'enemy-')+foe.art;
         if(!pose&&foe.walking&&!menuOpen())visual.gait='walk';
         const poseTime=stopped?foe.stoppedAt:now;
-        if(foe.boss)guardian(ctx,foe,height,poseTime,visual,part,foe.owner?g.hero:pursuitPoint(foe)??g.hero,now);
+        if(foe.boss)guardian(ctx,foe,height,poseTime,visual,part,pursuitPoint(foe)??g.hero,now);
         else sprite(key,foe,height,poseTime,stopped?'#86ebff':foe===g.enemy&&(g.aim||g.chain)?'#ff817a':now<foe.mark?'#91cfff':null,visual);
         ctx.save();
         ctx.translate(foe.x,foe.y-height+(visual.top??0));
@@ -2972,8 +2987,8 @@ function draw(now){
         }
         ctx.fillStyle='#201521cc';ctx.fillRect(-16,-6,32,3);
         ctx.fillStyle='#df6e57';ctx.fillRect(-16,-6,32*Math.max(0,foe.hp)/foe.health,3);
-        ctx.fillStyle='#ffede5';ctx.textAlign='center';ctx.font='600 4.5px system-ui';if(foe.owner){ctx.fillStyle='#70ffe2';ctx.font='bold 6px system-ui';ctx.fillText((foe.victim===player.id?'◆ 나를 추격 중 #':foe.focus?'◆ 교전 중 #':'◇ 협력 #')+foe.owner+' · '+foe.name,0,-9);}
-        else ctx.fillText(foe.boss?foe.name:(foe.patrol?'순찰 · ':'진행 · ')+foe.name,0,-9);
+        ctx.fillStyle='#ffede5';ctx.textAlign='center';ctx.font='600 4.5px system-ui';
+        ctx.fillText(foe.name,0,-9);
         ctx.restore();
     };
     for(const actor of actors){
@@ -3037,7 +3052,7 @@ function draw(now){
                 ctx.fillStyle=color;ctx.fillRect(-14,-height-5,28*actor.hp/100,2);
             }
             nameTag((g.allies.some(a=>a.id===actor.id)?'동맹 ':'')+roles[actor.role].name+' #'+actor.id+
-                (id?' · '+items[id].name:'')+(attacking?' · 공격':''),0,-height-8,color,7);
+                (id?' · '+items[id].name:''),0,-height-8,color,7);
             ctx.restore();
         }else foeDraw(actor);
     }
@@ -3116,14 +3131,14 @@ function drawMinimap(){
         ctx.strokeStyle='#102237';ctx.lineWidth=1.2;ctx.fillStyle=peerColor(peer);
         ctx.beginPath();ctx.arc(x,y,3.5,0,Math.PI*2);ctx.fill();ctx.stroke();
     }
-    const shared=sharedEnemies(game);
-    for(const f of shared){
+    const monsters=[...livingEnemies(),...sharedEnemies(game)];
+    for(const f of monsters){
         const x=(f.x-WORLD.left)/WORLD.width*176,y=(f.y-WORLD.top)/WORLD.height*99;
-        ctx.save();ctx.translate(x,y);ctx.rotate(Math.PI/4);
-        ctx.fillStyle=f.focus?'#bafff5':'#54ffdf';ctx.fillRect(-2.5,-2.5,5,5);
-        ctx.strokeStyle='#072236';ctx.strokeRect(-2.5,-2.5,5,5);ctx.restore();
+        ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);
+        ctx.fillStyle='#ff6969';ctx.fill();
+        ctx.strokeStyle='#072236';ctx.stroke();
     }
-    const label=(fieldSync.connected?'실시간':'기본 연결')+' · 같은 구역 '+peers.length+'명'+(shared.length?' · 협력 몹 '+shared.length:'');
+    const label=(fieldSync.connected?'실시간':'기본 연결')+' · 같은 구역 '+peers.length+'명';
     ctx.font='bold 10px system-ui';ctx.textAlign='left';ctx.textBaseline='top';
     ctx.fillStyle='#081724da';ctx.fillRect(1,1,ctx.measureText(label).width+8,15);
     ctx.fillStyle=fieldSync.connected?'#79f7ff':'#ffda88';ctx.fillText(label,5,3);
@@ -3161,7 +3176,7 @@ function drawZoneMap(){
         ...(!game.area?[[camp,'#f2c977'],[shop,'#8ff9aa']]:[]),[game.hero,'#fdf5e5'],
         ...(!game.area&&game.clear&&game.portal?[[game.portal,'#d3afff']]:[]),
         ...game.district.gates.map(gate=>[gate,'#8be5ff']),
-        ...livingEnemies().map(foe=>[foe,foe.patrol?'#ffb874':'#ff6969'])
+
     ];
     for(const [p,color] of markers){
         ctx.fillStyle=color;ctx.beginPath();ctx.arc(x+p.x/WORLD.width*w,y+p.y/WORLD.height*h,4,0,Math.PI*2);ctx.fill();
@@ -3227,11 +3242,11 @@ function fieldAction(event,run=false){
     if(game.stepping||game.burrow)return;
     if(game.aimStep){if(!run)executeStep(point);return;}
     if(game.ignoreTapUntil>performance.now())return;
-    const foes=[...sharedEnemies(game),...livingEnemies()].sort((a,b)=>Number(!!b.focus)-Number(!!a.focus)||b.y-a.y);
-    const foe=foes.find(foe=>Math.abs(point.x-foe.x)<(foe.owner?Math.max(17,enemyHeight(foe)*.65):enemyHeight(foe)*.6)&&point.y<=foe.y+7&&point.y>=foe.y-enemyHeight(foe)-(foe.owner?20:7));
+    const foes=[...sharedEnemies(game),...livingEnemies()].sort((a,b)=>distance(a,point)-distance(b,point));
+    const foe=foes.find(foe=>Math.abs(point.x-foe.x)<Math.max(17,enemyHeight(foe)*.65)&&point.y<=foe.y+7&&point.y>=foe.y-enemyHeight(foe)-12);
     if(foe){
         if(!run){
-            if(foe.owner)notice('battle-status',foe.name+' · 협력 공격');
+
             queueAttack(foe);
         }
         return;
@@ -3365,7 +3380,7 @@ function mapAction(event){
     const rect=$('mini-map').getBoundingClientRect();
     const x=(event.clientX-rect.left)*176/rect.width,y=(event.clientY-rect.top)*134/rect.height;
     const range=f=>Math.hypot(x-(f.x-WORLD.left)*176/WORLD.width,y-(f.y-WORLD.top)*99/WORLD.height);
-    const foe=sharedEnemies(game).filter(f=>range(f)<=5).sort((a,b)=>range(a)-range(b))[0];
+    const foe=[...livingEnemies(),...sharedEnemies(game)].filter(f=>range(f)<=5).sort((a,b)=>range(a)-range(b))[0];
     if(foe){queueAttack(foe);return;}
     if(game.scale<=1)return;
     if(game.district.field){
@@ -3740,7 +3755,7 @@ function ambushOnExit(g,marked,now){
 }
 function attackNearest(){
     if(!game||game.fighting||game.over||game.motion||game.chain)return;
-    const nearest=game.enemy?.owner&&sharedEnemies(game).includes(game.enemy)?game.enemy:attackTargets().sort((a,b)=>distance(game.hero,a)-distance(game.hero,b))[0];
+    const nearest=game.enemy&&attackTargets().includes(game.enemy)&&game.enemy===game.pickedEnemy?game.enemy:attackTargets().sort((a,b)=>distance(game.hero,a)-distance(game.hero,b))[0];
     if(nearest)queueAttack(nearest);
 }
 $('attack').onclick=attackNearest;
