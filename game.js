@@ -1,3 +1,4 @@
+import {bearName,drawBear} from './rune-bear.js?v=1';
 import {edgeFetch,fieldSocketURL} from './client.js?v=field1';
 import {weaponSound,swordWind,impactSound,coinSound,travelSound,setMusicActive,riftSound,combatMusic,shatterSound} from './sound.js?v=glass1';
 import {drawStopPotion,throwDuration,burstDuration} from './stop-potion.js';
@@ -694,7 +695,8 @@ function abilityHud(now){
     $('defense-bar').value=defense;
     const flame=hasFlame()?flameStatus():null;
     if(flame){
-        orbit.querySelector('span').textContent=flame.left+'회 '+flame.mana+'%';
+        if(flame.wait)orbit.title+=' · '+flame.wait+' 후 2회 충전';
+        orbit.querySelector('span').textContent=flame.left&&flame.mana>=20?flame.left+'회 '+flame.mana+'%':'+2 '+flame.wait;
         orbit.setAttribute('aria-label','화염 파동 '+flame.left+'회 남음 · 마력 '+flame.mana+'%');
     }else orbit.removeAttribute('aria-label');
     $('magic-bar').value=flame?$('magic-bar').max*flame.mana/100:g.stats.magic;
@@ -884,14 +886,18 @@ function hasFlame(){
     return player?.role==='support'&&game?.stage.number>=6;
 }
 function flameStatus(){
-    const {used=0,mana=100}=player.relics?.flame?.[game.stage.number]??{};
+    const {used=0,mana=100,timed=0,since,at}=player.relics?.flame?.[game.stage.number]??{};
     const limit=player.equipped==='relic_staff_5'?8:5;
-    return {used,mana,left:Math.max(0,limit-used),limit};
+    const elapsed=used<5?0:Math.max(0,Date.now()/1000-(since??at??Date.now()/1000));
+    const reserve=Math.max(0,2*Math.floor(elapsed/1800)-timed);
+    const seconds=Math.ceil(1800-elapsed%1800);
+    const wait=used<5?'':Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+    return {used,mana:Math.min(100,mana+20*reserve),left:Math.max(0,limit-used+timed)+reserve,limit,wait};
 }
 async function castFlame(g){
-    const {used,left,mana}=flameStatus();
+    const {used,left,mana,wait}=flameStatus();
     if(g.flameWave||g.readyTime||g.advanceAt||g.returnPortal)return;
-    if(!left)return notice('battle-status',used<8?'기본 5회 소진 · 영원의 세계수 장착 시 추가 사용 가능':'이번 단계의 불꽃 마법을 모두 사용했습니다.');
+    if(!left)return notice('battle-status','화염 파동 · '+wait+' 후 2회 충전');
     if(mana<20)return notice('battle-status','마력 부족 · 마법약 1개로 20% 충전할 수 있습니다.');
     const range=(player.equipped?weaponReach(player.equipped):115*g.reachScale)*(gameTime()<g.rangeUntil?1+g.rangeBoost:1);
     const origin={x:g.hero.x,y:g.hero.y,area:g.area};
@@ -905,7 +911,7 @@ async function castFlame(g){
         g.flameWave={...origin,range,start:now,hit:new Set(),cast:result.flame.used};
         g.spinUntil=now+1150*gameSpeed;
         weaponSound({staff:true,grade:5},'support');
-        notice('battle-status','화염 파동 · 마력 '+result.flame.mana+'% · '+flameStatus().left+'회 남음');
+        notice('battle-status','화염 파동 · 마력 '+flameStatus().mana+'% · '+flameStatus().left+'회 남음');
         hud();
     }catch(e){if(!sessionError(e))notice('battle-status',e.message);}
     finally{busy=false;}
@@ -1438,6 +1444,10 @@ async function start(restart=false,prepare=false,transition=!restart&&!prepare,t
         if(!expandedMap)paintDistrict();
         $('boss-prize').hidden=true;updateAbilityTitles();
         game.readyTime=performance.now()*gameSpeed;
+        const jump=$('stage-jump'),highest=player.highestStage??stage.number;
+        jump.replaceChildren(new Option('단계 바로 이동',''));
+        for(let n=1;n<=highest;n++)if(n!==stage.number)jump.add(new Option(n+'단계',String(n)));
+        jump.hidden=highest<2;
         $('previous-stage').hidden=stage.number===1;
         $('previous-stage').textContent=(stage.number-1)+'단계로 이동';
         $('next-stage').hidden=stage.number===10;
@@ -1476,16 +1486,9 @@ function stageTravelNotice(message){
 async function travelStage(direction){
     if(busy||!game||game.fighting||(game.over&&!me.testTravel))return;
     const target=game.stage.number+direction;
-    if(direction>0&&!me.testTravel){
-        const firstVisit=target>(player.highestStage??game.stage.number);
+    if(target>(player.highestStage??game.stage.number)&&!me.testTravel){
         if(!game.clear){stageTravelNotice('대장방을 클리어한 후 다음 단계로 이동할 수 있습니다.');return;}
-        const experience=game.stage.nextExperience??(target-1)*100,grade=game.stage.grade;
-        const missing=[];
-        if((player.experience??0)<experience)missing.push('경험치 '+experience);
-        if(!Object.keys(player.armory).some(id=>items[id]?.category==='무기'&&(items[id].grade??1)>=grade))
-            missing.push('무기고에 '+grade+'등급 이상 무기');
-        if(!firstVisit&&missing.length){stageTravelNotice(target+'단계 입장에 필요 · '+missing.join(' · '));return;}
-        if(firstVisit&&game.portal){
+        if(game.portal){
             if(game.area){guideToCenter('2단계 포털');return;}
             if(setDestination(game.portal,'walk'))stageTravelNotice('2단계 포털로 이동 중입니다.');
             return;
@@ -1493,6 +1496,7 @@ async function travelStage(direction){
     }
     busy=true;
     try{
+        await game.patrolPending;
         await saveProgress(true);
         const result=await api('/stage/travel',{player:player.id,stage:target});
         setPlayer(result.player);
@@ -1500,6 +1504,12 @@ async function travelStage(direction){
     finally{busy=false;}
     await start();
 }
+$('stage-jump').onchange=event=>{
+    const target=Number(event.target.value);
+    event.target.value='';
+    event.target.blur();
+    if(target&&game)travelStage(target-game.stage.number);
+};
 $('previous-stage').onclick=()=>travelStage(-1);
 $('next-stage').onclick=()=>travelStage(1);
 function showPortal(automatic=false,reward=null){
@@ -1786,7 +1796,7 @@ function spawnElites(g,now){
         if(pos===g.hero)pos=randomEnemyPosition(g.hero,excluded.map(p=>({...p,radius:30})),Math.random,105,920*g.scale);
         if(pos===g.hero)pos=randomEnemyPosition(g.hero,[],Math.random,60,1200*g.scale);
         if(pos===g.hero)break;
-        g.elites.push({...base,...pos,elite:true,name:'정예 '+base.name,health,hp:health,damage,
+        g.elites.push({...base,...pos,elite:true,name:bearName(g.stage.number),health,hp:health,damage,
             range:enemyRange(base),home:pos,attackAt:now+1700,slow:0,motion:null,face:g.hero.x<pos.x?-1:1});
     }
     g.requestTargets=true;
@@ -1885,7 +1895,7 @@ function combatTargets(g,report=false){
         if(report)f.justHit=false;
         return {contact,key:f.combatKey,kind:f.boss?'boss':f.elite?'elite':f.patrol?'patrol':'main',
             focus:g.enemy===f&&!!(g.aim||g.motion||g.chain||f.contacts),face:f.face,
-            turn:f.turn??0,hitTurn:f.hitTurn,swing:f.motion?{at:Math.floor(f.motion.start),dx:f.motion.dx,dy:f.motion.dy}:undefined,
+            turn:f.turn??0,hitTurn:f.hitTurn,swing:f.motion?{at:Math.floor(f.motion.start),paw:f.motion.paw,dx:f.motion.dx,dy:f.motion.dy}:undefined,
             slot:stageEnemies.findIndex(e=>e.art===f.art),...storagePoint(f,g.scale),
             counter:f.counter,max:f.health,hp:f.hp,hits:f.contacts??0,applied:f.applied??0};
     });
@@ -1907,7 +1917,7 @@ function peerMonster(g,t,f){
     const base=stageEnemies[t.slot];
     if(!base)return null;
     if(!f)f={...base,owner:t.owner,key:t.key,seq:0,health:t.max,hp:t.hp,
-        elite:t.kind==='elite',name:t.kind==='boss'?g.stage.boss.name:t.kind==='elite'?'정예 '+base.name:base.name,face:1,range:enemyRange(base),
+        elite:t.kind==='elite',name:t.kind==='boss'?g.stage.boss.name:t.kind==='elite'?bearName(g.stage.number):base.name,face:1,range:enemyRange(base),
         attackAt:Infinity,form:g.stage.number,boss:t.kind==='boss',motion:null,slow:0};
     f.updated=performance.now();
     f.face=t.face===-1?-1:1;
@@ -1916,7 +1926,7 @@ function peerMonster(g,t,f){
     if(swing&&Number.isSafeInteger(swing.at)&&Number.isFinite(swing.dx)&&Number.isFinite(swing.dy)&&
         Math.hypot(swing.dx,swing.dy)<=1.01&&swing.at!==f.lastSwing){
         f.lastSwing=swing.at;
-        f.motion={start:gameTime(),length:f.boss?475:750,dx:swing.dx,dy:swing.dy,hit:false};
+        f.motion={paw:swing.paw===-1?-1:1,start:gameTime(),length:f.boss?475:750,dx:swing.dx,dy:swing.dy,hit:false};
     }else if(!swing)f.motion=null;
     const pos=scalePoint(t,g.scale);
     f.walking=Number.isFinite(f.x)&&distance(f,pos)>.3;
@@ -1929,7 +1939,7 @@ function streamMonsters(g,owner,rows,origin){
     const now=performance.now();
     for(const row of rows){
         if(!row||!Number.isInteger(row.slot)||row.slot<0||row.slot>=stageEnemies.length||
-           !['main','patrol','boss'].includes(row.kind)||typeof row.key!=='string'||!/^[a-f0-9-]{32,36}$/.test(row.key)||
+           !['main','patrol','boss','elite'].includes(row.kind)||typeof row.key!=='string'||!/^[a-f0-9-]{32,36}$/.test(row.key)||
            !Number.isInteger(row.max)||row.max<1||row.max>10000||!Number.isFinite(row.hp)||row.hp<=0||row.hp>row.max||
            !Number.isFinite(row.x)||!Number.isFinite(row.y)||
            distance(scalePoint(row,g.scale),g.hero)>960*g.scale||next.length>=36)continue;
@@ -2623,7 +2633,8 @@ function updateEnemy(foe,hero,now,dt){
     }
     if(!airborne&&gap<=foe.range&&now>=foe.attackAt&&clear){
         const norm=Math.max(1,gap);
-        foe.motion={targetId,start:now,length:foe.boss?475:750,hit:false,dx:(hero.x-foe.x)/norm,dy:(hero.y-foe.y)/norm};
+        if(foe.elite)foe.paw=foe.paw===1?-1:1;
+        foe.motion={targetId,paw:foe.paw,start:now,length:foe.boss?475:750,hit:false,dx:(hero.x-foe.x)/norm,dy:(hero.y-foe.y)/norm};
         foe.attackAt=now+foe.interval*(foe.boss ? .5 : 1);
     }
 }
@@ -3127,7 +3138,8 @@ function draw(now){
         const key=(strike?'enemy-attack-':'enemy-')+foe.art;
         if(!pose&&foe.walking&&!menuOpen())visual.gait='walk';
         const poseTime=stopped?foe.stoppedAt:now;
-        if(foe.boss)guardian(ctx,foe,height,poseTime,visual,part,pursuitPoint(foe)??g.hero,now);
+        if(foe.elite)visual.top=drawBear(ctx,foe,g.stage.number,height,poseTime,part,heading,!!visual.gait,stopped);
+        else if(foe.boss)guardian(ctx,foe,height,poseTime,visual,part,pursuitPoint(foe)??g.hero,now);
         else sprite(key,foe,height,poseTime,stopped?'#86ebff':foe===g.enemy&&(g.aim||g.chain)?'#ff817a':now<foe.mark?'#91cfff':null,visual);
         ctx.save();
         ctx.translate(foe.x,foe.y-height+(visual.top??0));
