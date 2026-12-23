@@ -146,11 +146,11 @@ function burrowPosition(g,now){
 const gameTime=()=>game?.readyTime??performance.now()*gameSpeed;
 const inputs=new Set();
 import {createChat} from './chat.js?v=party4';
-import {createFieldSync} from './field-sync.js?v=weapons5';
+import {createFieldSync} from './field-sync.js?v=monsters6';
 const fieldSync=createFieldSync(typeof fieldSocketURL==='undefined'?null:fieldSocketURL,roles,WORLD,scalePoint,(peer,stage)=>{
     loadStageOutfit(peer.role,stage).then(art=>{if(peer.form===stage)peer.outfit=art;});
     loadGaits(peer.role,stage);
-});
+},streamMonsters,combatTargets);
 window.addEventListener('pagehide',fieldSync.stop);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)fieldSync.stop();});
 const chat=createChat(api,inputs,openAlliance);
@@ -1592,7 +1592,7 @@ function enemyExclusionZones(){
     return excluded;
 }
 function attackTargets(){
-    return [...livingEnemies(),...sharedEnemies(game)];
+    return [...livingEnemies(),...sharedEnemies(game).filter(f=>f.confirmedTarget)];
 }
 function livingEnemies(){
     return [game.campaignEnemy,...game.patrols].filter(enemy=>enemy?.hp>0);
@@ -1734,9 +1734,12 @@ function addPatrol(now,entry){
 }
 // A shared monster belongs to one run. Only that run can settle the kill.
 function combatTargets(g){
-    return [g.campaignEnemy,...g.patrols].filter(f=>f?.hp>0&&(!f.patrol||g.stage.patrolCredit)).map(f=>{
+    return [g.campaignEnemy,...g.patrols].filter(f=>f?.hp>0).map(f=>{
+        if(!f.combatKey)g.requestTargets=true;
         f.combatKey??=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
         return {key:f.combatKey,kind:f.boss?'boss':f.patrol?'patrol':'main',
+            focus:g.enemy===f&&!!(g.aim||g.motion||g.chain||f.contacts),face:f.face,
+            swing:f.motion?{at:Math.floor(f.motion.start),dx:f.motion.dx,dy:f.motion.dy}:undefined,
             slot:stageEnemies.findIndex(e=>e.art===f.art),...storagePoint(f,g.scale),
             max:f.health,hp:f.hp,hits:f.contacts??0,applied:f.applied??0};
     });
@@ -1748,9 +1751,72 @@ function showShare(g,r){
     g.shareUntil=performance.now()+5000;
     notice('battle-status',g.shareText);
 }
+// Positions are streamed, but only server-confirmed targets are eligible for damage.
 function sharedEnemies(g){
-    return g.sharedArea===g.area&&performance.now()-g.sharedAt<6500?g.shared:[];
+    if(g.sharedArea!==g.area)return [];
+    const now=performance.now();
+    return (g.shared??[]).filter(f=>f.hp>0&&now-f.updated<5500);
 }
+function peerMonster(g,t,f){
+    const base=stageEnemies[t.slot];
+    if(!base)return null;
+    if(!f)f={...base,owner:t.owner,key:t.key,seq:0,health:t.max,hp:t.hp,
+        name:t.kind==='boss'?g.stage.boss.name:base.name,face:1,range:enemyRange(base),
+        attackAt:Infinity,form:g.stage.number,boss:t.kind==='boss',motion:null,slow:0};
+    f.updated=performance.now();
+    f.face=t.face===-1?-1:1;
+    f.focus=t.focus===true;
+    const swing=t.swing;
+    if(swing&&Number.isSafeInteger(swing.at)&&Number.isFinite(swing.dx)&&Number.isFinite(swing.dy)&&
+        Math.hypot(swing.dx,swing.dy)<=1.01&&swing.at!==f.lastSwing){
+        f.lastSwing=swing.at;
+        f.motion={start:gameTime(),length:f.boss?950:750,dx:swing.dx,dy:swing.dy,hit:false};
+    }else if(!swing)f.motion=null;
+    Object.assign(f,scalePoint(t,g.scale));
+    return f;
+}
+function streamMonsters(g,owner,rows,origin){
+    if(g!==game||!g.hero||g.over)return;
+    const previous=sharedEnemies(g),next=previous.filter(f=>f.owner!==owner);
+    const now=performance.now();
+    for(const row of rows){
+        if(!row||!Number.isInteger(row.slot)||row.slot<0||row.slot>=stageEnemies.length||
+           !['main','patrol','boss'].includes(row.kind)||typeof row.key!=='string'||!/^[a-f0-9-]{32,36}$/.test(row.key)||
+           !Number.isInteger(row.max)||row.max<1||row.max>10000||!Number.isFinite(row.hp)||row.hp<=0||row.hp>row.max||
+           !Number.isFinite(row.x)||!Number.isFinite(row.y)||Math.hypot(row.x-origin.x,row.y-origin.y)>1000||
+           distance(scalePoint(row,g.scale),g.hero)>960*g.scale||next.length>=36)continue;
+        const old=previous.find(f=>f.owner===owner&&f.key===row.key);
+        const f=peerMonster(g,{...row,owner},old);
+        if(!f||next.includes(f))continue;
+        if(!old){f.firstSeen=now;g.requestTargets=true;}
+        f.liveAt=now;
+        if(!f.confirmedTarget)f.hp=row.hp;
+        next.push(f);
+    }
+    g.shared=next;g.sharedArea=g.area;
+}
+function confirmMonsters(g,targets){
+    const previous=sharedEnemies(g),next=[],now=performance.now();
+    for(const t of targets){
+        const old=previous.find(f=>f.owner===t.owner&&f.key===t.key);
+        const f=old&&now-old.liveAt<700?old:peerMonster(g,t,old);
+        if(!f)continue;
+        f.updated=now;f.confirmedTarget=true;
+        f.seq=Math.max(f.seq,t.seq);
+        f.hp=Math.min(f.hp,t.hp);
+        if(f.hp>0)next.push(f);
+    }
+    for(const f of previous)if(!next.includes(f)&&!f.confirmedTarget&&now-f.firstSeen<2200)next.push(f);
+    g.shared=next;g.sharedArea=g.area;
+    if(g.enemy?.owner&&!next.includes(g.enemy))selectEnemy(null);
+    const pending=g.joinTarget;
+    if(pending){
+        if(!next.includes(pending)||now-g.joinAt>2500)g.joinTarget=null;
+        else if(pending.confirmedTarget&&!g.fighting&&!g.motion){g.joinTarget=null;queueAttack(pending);}
+    }
+}
+
+
 function assistStrike(foe,twice){
     const g=game,id=player.id;
     foe.pending=(foe.pending??Promise.resolve()).then(async()=>{
@@ -1776,22 +1842,7 @@ function receiveCombat(g,data,result){
         player.coins=c.coins;player.experience=c.xp;
         showShare(g,c.receipt);
     }
-    const previous=sharedEnemies(g);
-    g.shared=c.targets.map(t=>{
-        const base=stageEnemies[t.slot];
-        if(!base)return null;
-        const f=previous.find(e=>e.key===t.key&&e.owner===t.owner)??{
-            ...base,owner:t.owner,key:t.key,seq:0,health:t.max,hp:t.hp,
-            name:t.kind==='boss'?g.stage.boss.name:base.name,face:1,range:enemyRange(base),
-            attackAt:Infinity,form:g.stage.number,boss:t.kind==='boss',motion:null,slow:0
-        };
-        Object.assign(f,scalePoint(t,g.scale));
-        f.seq=Math.max(f.seq,t.seq);
-        f.hp=Math.min(f.hp,t.hp);
-        return f;
-    }).filter(f=>f?.hp>0);
-    g.sharedArea=g.area;g.sharedAt=performance.now();
-    if(g.enemy?.owner&&!g.shared.includes(g.enemy))selectEnemy(null);
+    confirmMonsters(g,c.targets);
     for(const {key,damage} of c.damage){
         const foe=[g.campaignEnemy,...g.patrols].find(f=>f?.combatKey===key);
         if(!foe||foe.hp<=0||g.fighting||g.over||damage<=(foe.applied??0))continue;
@@ -1857,10 +1908,14 @@ function progressPayload(){
 async function saveProgress(force=false,enterBoss=false,partyAction){
     const now=gameTime();
     const g=game;
-    if(!g||(!force&&(g.stepping||now-lastSave<(g.alliance||g.nearby?.length||g.shared?.length?560:1400))))return;
+    if(!g)return;
+    const changed=[g.campaignEnemy,...g.patrols].some(f=>f?.hp>0&&!f.combatKey);
+    const interval=g.requestTargets||changed?110:g.nearby?.length||g.shared?.length?320:g.alliance?560:1000;
+    if(!force&&(g.stepping||now-lastSave<interval))return;
     const data=progressPayload();
     if(!data)return false;
     if(partyAction){data.partyAction=partyAction;g.partyError='';}
+    g.requestTargets=false;
     lastSave=now;
     try{
         if(enterBoss)data.enterBoss=true;
@@ -2119,7 +2174,13 @@ function queueKick(slot){
     notice('battle-status',COMBO[KICKS[slot]].name);
 }
 function queueAttack(enemy){
-    if(!enemy||game.over||game.fighting||enemy.hp<=0)return;
+    if(!enemy||game.over||enemy.hp<=0)return;
+    if(enemy.owner&&(!enemy.confirmedTarget||game.fighting||game.motion&&game.enemy!==enemy)){
+        game.joinTarget=enemy;game.joinAt=performance.now();game.requestTargets=true;
+        notice('battle-status','협력 대상 확인 중 · '+enemy.name);return;
+    }
+    if(game.fighting)return;
+    game.joinTarget=null;
     if(game.motion&&game.enemy!==enemy)return;
     selectEnemy(enemy);
     game.target=null;
@@ -2189,7 +2250,7 @@ function resolveWeapon(motion,now,twice){
         if(enemy===game.enemy&&canAttack()&&onShotPath(motion,enemyHeight(enemy))){
             strikeTarget(enemy,motion.damage,twice);
             if(motion.id==='w2')enemy.mark=now+3000;
-            if(motion.id==='w4'&&enemy.hp>0&&!enemy.boss){
+            if(!enemy.owner&&motion.id==='w4'&&enemy.hp>0&&!enemy.boss){
                 const gap=Math.max(1,distance(game.hero,enemy));
                 walk(enemy,18*(enemy.x-game.hero.x)/gap,18*(enemy.y-game.hero.y)/gap);
             }
@@ -2242,7 +2303,7 @@ async function weaponDamage(id,weapon,spin=false){
         busy=true;current.fighting=true;
         try{
             const aim=game.enemy?storagePoint(game.enemy,game.scale):undefined;
-            const result=await api('/inventory/strike',{player:player.id,run:game.run,item:id,aim,spin,step:game.swingWeapon===id?game.swingStep:0});
+            const result=await api('/inventory/strike',{player:player.id,run:game.run,item:id,aim,spin,area:game.area,targets:combatTargets(game),step:game.swingWeapon===id?game.swingStep:0});
             current.strikeSeq=result.visualSeq??Date.now();
             if(current!==game)return;
             setPlayer(result.player);
@@ -2442,7 +2503,7 @@ function update(now,dt){
     let dy=Number(inputs.has('s')||inputs.has('arrowdown'))-Number(inputs.has('w')||inputs.has('arrowup'));
     if(g.enemy?.owner&&!sharedEnemies(g).includes(g.enemy))selectEnemy(null);
     if(!g.enemy&&inputs.has(' ')){
-        const nearby=livingEnemies().sort((a,b)=>distance(h,a)-distance(h,b))[0];
+        const nearby=attackTargets().sort((a,b)=>distance(h,a)-distance(h,b))[0];
         if(nearby)selectEnemy(nearby);
     }
     const speed=180*(now<g.speedUntil ? 1+g.speedBoost : 1)*(now<g.slowUntil ? .68 : 1);
@@ -2799,6 +2860,13 @@ function draw(now){
         heroHead=visual.head;
     };
     const foeDraw=foe=>{
+        if(foe.owner){
+            const r=enemyHeight(foe)*.58;
+            ctx.save();ctx.strokeStyle=foe===g.enemy?'#fff2a6':'#48ffe4';ctx.lineWidth=foe.focus?2:1;
+            ctx.beginPath();ctx.ellipse(foe.x,foe.y,r,r*.35,0,0,Math.PI*2);ctx.stroke();
+            ctx.restore();
+        }
+        if(foe.owner&&foe.motion&&now-foe.motion.start>=foe.motion.length)foe.motion=null;
         const pose=foe.motion,stopped=now<foe.stopUntil;
         const part=pose?clamp(((stopped?foe.stopUntil:now)-pose.start)/pose.length,0,1):0;
         const strike=pose&&part>=.39&&part<=.83;
@@ -2829,7 +2897,7 @@ function draw(now){
         }
         ctx.fillStyle='#201521cc';ctx.fillRect(-16,-6,32,3);
         ctx.fillStyle='#df6e57';ctx.fillRect(-16,-6,32*Math.max(0,foe.hp)/foe.health,3);
-        ctx.fillStyle='#ffede5';ctx.textAlign='center';ctx.font='600 4.5px system-ui';if(foe.owner){ctx.fillStyle='#70ffe2';ctx.font='bold 6px system-ui';ctx.fillText('협력 #'+foe.owner+' · '+foe.name,0,-9);}
+        ctx.fillStyle='#ffede5';ctx.textAlign='center';ctx.font='600 4.5px system-ui';if(foe.owner){ctx.fillStyle='#70ffe2';ctx.font='bold 6px system-ui';ctx.fillText((foe.focus?'◆ 교전 중 #':'◇ 협력 #')+foe.owner+' · '+foe.name,0,-9);}
         else ctx.fillText(foe.boss?foe.name:(foe.patrol?'순찰 · ':'진행 · ')+foe.name,0,-9);
         ctx.restore();
     };
@@ -2973,7 +3041,14 @@ function drawMinimap(){
         ctx.strokeStyle='#102237';ctx.lineWidth=1.2;ctx.fillStyle=peerColor(peer);
         ctx.beginPath();ctx.arc(x,y,3.5,0,Math.PI*2);ctx.fill();ctx.stroke();
     }
-    const label=(fieldSync.connected?'실시간':'기본 연결')+' · 같은 구역 '+peers.length+'명';
+    const shared=sharedEnemies(game);
+    for(const f of shared){
+        const x=(f.x-WORLD.left)/WORLD.width*176,y=(f.y-WORLD.top)/WORLD.height*99;
+        ctx.save();ctx.translate(x,y);ctx.rotate(Math.PI/4);
+        ctx.fillStyle=f.focus?'#bafff5':'#54ffdf';ctx.fillRect(-2.5,-2.5,5,5);
+        ctx.strokeStyle='#072236';ctx.strokeRect(-2.5,-2.5,5,5);ctx.restore();
+    }
+    const label=(fieldSync.connected?'실시간':'기본 연결')+' · 같은 구역 '+peers.length+'명'+(shared.length?' · 협력 몹 '+shared.length:'');
     ctx.font='bold 10px system-ui';ctx.textAlign='left';ctx.textBaseline='top';
     ctx.fillStyle='#081724da';ctx.fillRect(1,1,ctx.measureText(label).width+8,15);
     ctx.fillStyle=fieldSync.connected?'#79f7ff':'#ffda88';ctx.fillText(label,5,3);
@@ -3070,18 +3145,18 @@ function tick(timestamp){
     requestAnimationFrame(tick);
 }
 function fieldAction(event,run=false){
-    if(!game||game.fighting||game.over||event.button!==0)return;
+    if(!game||game.over||event.button!==0)return;
     const rect=field.getBoundingClientRect();
     const vx=(event.clientX-rect.left)*viewWidth/rect.width,vy=(event.clientY-rect.top)*viewHeight/rect.height;
     const point={x:vx/cameraZoom+game.camera.x,y:vy/cameraZoom+game.camera.y};
     if(game.stepping||game.burrow)return;
     if(game.aimStep){if(!run)executeStep(point);return;}
     if(game.ignoreTapUntil>performance.now())return;
-    const foes=[...sharedEnemies(game),...livingEnemies()].sort((a,b)=>b.y-a.y);
-    const foe=foes.find(foe=>Math.abs(point.x-foe.x)<enemyHeight(foe)*.6&&point.y<=foe.y+7&&point.y>=foe.y-enemyHeight(foe)-7);
+    const foes=[...sharedEnemies(game),...livingEnemies()].sort((a,b)=>Number(!!b.focus)-Number(!!a.focus)||b.y-a.y);
+    const foe=foes.find(foe=>Math.abs(point.x-foe.x)<(foe.owner?Math.max(17,enemyHeight(foe)*.65):enemyHeight(foe)*.6)&&point.y<=foe.y+7&&point.y>=foe.y-enemyHeight(foe)-(foe.owner?20:7));
     if(foe){
         if(!run){
-            if(foe.owner)notice('battle-status','협력 전투 · 적중 횟수에 따라 코인과 경험치를 자동 분배합니다.');
+            if(foe.owner)notice('battle-status',foe.name+' · 협력 공격');
             queueAttack(foe);
         }
         return;
@@ -3211,9 +3286,13 @@ function openTravelMap(){
 }
 $('travel-map').onclick=openTravelMap;
 function mapAction(event){
-    if(!game||game.over||event.button!==0||game.scale<=1)return;
+    if(!game||game.over||event.button!==0)return;
     const rect=$('mini-map').getBoundingClientRect();
     const x=(event.clientX-rect.left)*176/rect.width,y=(event.clientY-rect.top)*134/rect.height;
+    const range=f=>Math.hypot(x-(f.x-WORLD.left)*176/WORLD.width,y-(f.y-WORLD.top)*99/WORLD.height);
+    const foe=sharedEnemies(game).filter(f=>range(f)<=5).sort((a,b)=>range(a)-range(b))[0];
+    if(foe){queueAttack(foe);return;}
+    if(game.scale<=1)return;
     if(game.district.field){
         if(y<=99)runToSector(x/176,y/99);
         else if(game.stage.number>1&&event.type==='pointerdown')fieldDirections(null,x);
@@ -3586,7 +3665,7 @@ function ambushOnExit(g,marked,now){
 }
 function attackNearest(){
     if(!game||game.fighting||game.over||game.motion||game.chain)return;
-    const nearest=game.enemy?.owner&&sharedEnemies(game).includes(game.enemy)?game.enemy:livingEnemies().sort((a,b)=>distance(game.hero,a)-distance(game.hero,b))[0];
+    const nearest=game.enemy?.owner&&sharedEnemies(game).includes(game.enemy)?game.enemy:attackTargets().sort((a,b)=>distance(game.hero,a)-distance(game.hero,b))[0];
     if(nearest)queueAttack(nearest);
 }
 $('attack').onclick=attackNearest;

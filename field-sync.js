@@ -1,5 +1,5 @@
 // Public, cosmetic state only. Never use these messages for combat, rewards or alliance membership.
-export function createFieldSync(url,roles,world,scalePoint,loadArt){
+export function createFieldSync(url,roles,world,scalePoint,loadArt,readTargets,writeTargets){
     let owner,room,socket,joined=false,ref=0,retryAt=0,delay=1000,deadline,heartbeat,pending;
     let sentAt,last,lastShot,peers=new Map();
     function send(event,payload,topic=room){
@@ -64,6 +64,7 @@ export function createFieldSync(url,roles,world,scalePoint,loadArt){
                 spin:shot.spin===true,step:Number.isInteger(shot.step)&&shot.step>=0&&shot.step<5?shot.step:0};
             peer.attackUntil=now+450;
         }
+        if(live&&Array.isArray(data.monsters))readTargets?.(g,id,data.monsters.slice(0,3),{x,y});
         if(livePosition)return;
         if(Math.hypot(peer.x-target.x,peer.y-target.y)>180)Object.assign(peer,target);
         peer.target=target;
@@ -134,6 +135,7 @@ export function createFieldSync(url,roles,world,scalePoint,loadArt){
         const newShot=g.publicShot&&g.publicShot.seq!==lastShot;
         if((!newShot&&now-sentAt<200)||socket.bufferedAmount>8192)return;
         const state={id:p.id,role:p.role,x:Math.round(g.hero.x/g.scale),y:Math.round(g.hero.y/g.scale),
+            monsters:writeTargets?.(g),
             equipped:p.equipped??null,form:g.formStage,shot:g.publicShot,face:g.face===-1?-1:1,attack:!!g.motion,fly:!!g.flying,hp:Math.ceil(100*g.hp/g.stats.hp)};
         const key=JSON.stringify(state);
         if(key===last&&now-sentAt<2000)return;
