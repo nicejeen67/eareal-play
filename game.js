@@ -109,7 +109,7 @@ function loadStageOutfit(role,stage){
 
 async function api(path,data){
     const response=await edgeFetch('/api'+path,data===undefined?{}:{
-        keepalive:['/stage/patrol','/stage/defeat','/stage/coins','/stage/field-coins','/stage/collect'].includes(path),
+        keepalive:['/stage/elite','/stage/patrol','/stage/defeat','/stage/coins','/stage/field-coins','/stage/collect'].includes(path),
         method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)
     });
     const value=await response.json();
@@ -130,7 +130,7 @@ let cameraZoom=2.45*battleScale;
 let cameraWidth=viewWidth/cameraZoom,cameraHeight=viewHeight/cameraZoom;
 const heroHeight=24;
 const heroScale=1.15*1.15*.8;
-const enemyHeight=foe=>heroHeight*heroScale*(game?.actorScale??1)*(foe.boss?3:1)*.85;
+const enemyHeight=foe=>heroHeight*heroScale*(game?.actorScale??1)*(foe.boss?3:foe.elite?2:1)*.85;
 const gameSpeed=.7;
 const attackSpeed=1.5;
 const weaponAttackSpeed=attackSpeed*1.5;
@@ -959,7 +959,7 @@ function settleSpin(m,part){
     while(!m.volley&&m.turn<spinTurns&&turns>=m.turn+(m.orbit?.001:.5)){
         const foes=spinTargets(g.hero,m.range);
         // Resolve patrols before the campaign defeat starts its asynchronous save.
-        foes.sort((a,b)=>Number(!!b.patrol)-Number(!!a.patrol));
+        foes.sort((a,b)=>Number(!!(b.patrol||b.elite))-Number(!!(a.patrol||a.elite)));
         for(const foe of foes){
             if(m.orbit){
                 const angle=Math.atan2(foe.y-g.hero.y,(foe.x-g.hero.x)*m.face);
@@ -1285,13 +1285,14 @@ async function start(restart=false,prepare=false,transition=!restart&&!prepare,t
                 else entry.legacyArea=entry.area;
             }
         }
-        const scale=stageWorldScale(stage);
+        let scale=stageWorldScale(stage);
         const expandedMap=scale>1;
         cameraZoom=(expandedMap?2.1:2.45)*battleScale;
         cameraWidth=viewWidth/cameraZoom;cameraHeight=viewHeight/cameraZoom;
         // A stage visit starts at its entrance, never in the previous boss chamber.
         const freshVisit=response.cleared||(!state&&Boolean(game&&game.stage.number!==stage.number));
         const area=freshVisit?0:validArea(stage,state?.area);
+        scale=districtScale(stage,area);
         const district=configureDistrict(stage,area);
         if(expandedMap){
             try{await district.image.decode?.();}
@@ -1317,6 +1318,7 @@ async function start(restart=false,prepare=false,transition=!restart&&!prepare,t
               bossStarted:!!state?.bossStarted,bossHits:state?.bossHits??0,
               portal:stage.portal?{...stage.portal,...scalePoint(stage.portal,scale)}:null,
               district,twinUntil:0,entryGate:null,index:response.progress,repeatKills:response.repeatKills??0,roomKills:freshVisit?0:state?.roomKills??0,spawnHistory:new Map(),hero,enemy:null,campaignEnemy:null,patrols:[],patrolAt:0,
+              elites:[],elitePending:0,eliteKills:player.relics?.eliteKills?.[stage.number]??0,
               patrolKills:response.patrolKills??0,patrolPending:Promise.resolve(),
               hp:stats.hp*(cleared&&state?.hp===0?100:(state?.hp??100))/100,target:null,path:[],pursuit:[],pursuitAt:0,
               camera:{x:0,y:0},aim:0,chain:null,motion:null,face:1,skillAt:0,coinPulse:0,coinQueued:false,
@@ -1478,9 +1480,10 @@ function loadDistrictArtwork(path){
     }
     return districtArtwork.get(path);
 }
+function districtScale(stage,area){return stageWorldScale(stage)*(area===stage.boss.area?Math.SQRT2:1);}
 function configureDistrict(stage,area){
     const illustration=districtIllustration(stage,area);
-    const scale=stageWorldScale(stage);
+    const scale=districtScale(stage,area);
     const field=area===0?stage.field:null;
     stageEnemies=configureStage({...stage,field,worldScale:scale,flatGround:!illustration,
         walkAreas:illustration?.walkAreas??[],blockedAreas:illustration?.blockedAreas??[]});
@@ -1559,7 +1562,7 @@ function crossDistrict(gate,visiting=false){
     }
     g.roomKills=0;g.spawnAt=0;g.patrolAt=0;
     g.area=gate.to;
-    g.district=configureDistrict(g.stage,g.area);
+    g.scale=districtScale(g.stage,g.area);g.elites=[];g.district=configureDistrict(g.stage,g.area);
     alignDistrictDrops();
     const entry=g.district.gates.find(exit=>exit.to===previous);
     const offset=g.stage.number>=3?100:83;
@@ -1589,7 +1592,7 @@ function attackTargets(){
     return [...livingEnemies(),...sharedEnemies(game).filter(f=>f.confirmedTarget)];
 }
 function livingEnemies(){
-    return [game.campaignEnemy,...game.patrols].filter(enemy=>enemy?.hp>0);
+    return [game.campaignEnemy,...game.patrols,...game.elites].filter(enemy=>enemy?.hp>0);
 }
 function selectEnemy(enemy){
     if(game.enemy===enemy)return;
@@ -1654,7 +1657,7 @@ function spawnEnemy(saved=null,enterRoom=false){
         g.spawnAt=0;g.roomKills=0;
         g.bossUnlocked=false;g.entryGate=null;
         if(!inside){
-            g.area=b.area;g.district=configureDistrict(g.stage,g.area);
+            g.area=b.area;g.scale=districtScale(g.stage,g.area);g.elites=[];g.district=configureDistrict(g.stage,g.area);
             Object.assign(g.hero,scalePoint({x:760,y:515},g.scale));
             alignDistrictDrops();
         }
@@ -1668,7 +1671,7 @@ function spawnEnemy(saved=null,enterRoom=false){
         g.bossStarted=true;
         g.campaignEnemy={...next,...position,name:b.name,form:g.stage.number,color:b.color,home:position,
             health:b.hits,hp:b.hits-hits,range:enemyRange(next),slow:0,face:-1,
-            attackAt:gameTime()+1900,motion:null,confirmed:hits};
+            attackAt:gameTime()+950,motion:null,confirmed:hits};
         selectEnemy(g.campaignEnemy);
         spawnRoomPatrols();
         followCamera(true);
@@ -1690,14 +1693,69 @@ function spawnEnemy(saved=null,enterRoom=false){
     if(!game.enemy)selectEnemy(game.campaignEnemy);
 }
 const patrolLimit=5;
+// A wave follows the character through districts. Only confirmed kills advance it.
+function spawnElites(g,now){
+    if(g.elites.length||g.elitePending||g.area===g.stage.boss.area||g.advanceAt||g.over||g.returnPortal)return;
+    const types=stageEnemies.filter(f=>!f.boss);
+    const base=types.reduce((a,b)=>a.health>b.health?a:b);
+    const health=Math.max(...types.map(f=>f.health))*2;
+    const damage=Math.ceil(Math.max(...types.map(f=>f.damage))*1.5);
+    for(let i=g.eliteKills%10;i<10;i++){
+        const excluded=enemyExclusionZones();
+        let pos=randomEnemyPosition(g.hero,excluded,Math.random,185*g.scale,670*g.scale);
+        if(pos===g.hero)pos=randomEnemyPosition(g.hero,excluded.map(p=>({...p,radius:30})),Math.random,105,920*g.scale);
+        if(pos===g.hero)pos=randomEnemyPosition(g.hero,[],Math.random,60,1200*g.scale);
+        if(pos===g.hero)break;
+        g.elites.push({...base,...pos,elite:true,name:'정예 '+base.name,health,hp:health,damage,
+            range:enemyRange(base),home:pos,attackAt:now+1700,slow:0,motion:null,face:g.hero.x<pos.x?-1:1});
+    }
+    g.requestTargets=true;
+}
+function settleElite(g,enemy){
+    if(enemy.settling)return;
+    enemy.settling=true;
+    const area=g.area,point={...storagePoint(enemy,g.scale),area};
+    g.elitePending++;
+    if(g.enemy===enemy)selectEnemy(null);
+    g.patrolPending=g.patrolPending.then(async()=>{
+        if(game!==g)return;
+        const result=await api('/stage/elite',{player:player.id,run:g.run,count:g.eliteKills+1,
+            targetKey:enemy.combatKey,contacts:enemy.contacts??0,point});
+        if(game!==g)return;
+        g.eliteKills=result.eliteKills;
+        g.elites=g.elites.filter(f=>f!==enemy);
+        player.coins=result.player.coins;
+        player.experience=result.player.experience;
+        player.relics.eliteKills=result.player.relics.eliteKills;
+        addWeaponDrop(g,result.weaponDrop,enemy,area);
+        notice('battle-status','정예 '+((g.eliteKills-1)%10+1)+'/10 · +50,000 코인 · 경험치 +30 · '+items[result.weaponDrop.item].name+' 드롭');
+        hud();
+    }).catch(e=>{
+        enemy.hp=1;enemy.settling=false;g.requestTargets=true;
+        if(game===g&&!sessionError(e))notice('battle-status',e.message);
+    }).finally(()=>{g.elitePending--;});
+}
+function spawnGuards(g,now){
+    const types=stageEnemies.filter(f=>!f.boss);
+    for(let i=0;i<5;i++){
+        const kind=types[(types.length-1-i%types.length)];
+        let pos=randomSpawn(100,250);
+        if(pos===g.hero)pos=randomEnemyPosition(g.hero,[],Math.random,55,600*g.scale);
+        if(pos===g.hero)pos=g.campaignEnemy.home;
+        g.patrols.push({...kind,...pos,patrol:true,guard:true,name:'수호 '+kind.name,hp:kind.health,
+            range:enemyRange(kind),home:pos,attackAt:now+1450,slow:0,motion:null,face:g.hero.x<pos.x?-1:1});
+    }
+}
 function spawnRoomPatrols(respawn=false){
     const g=game,now=gameTime();
     if(g.advanceAt||g.over)return;
     g.lastEncounter={x:g.hero.x,y:g.hero.y,area:g.area};
+    if(g.campaignEnemy?.boss){if(!g.patrols.length)spawnGuards(g,now);return;}
     for(let slot=g.patrols.length;slot<2;slot++)addPatrol(now,!respawn);
     g.patrolAt=now+1000*gameSpeed;
 }
 function updatePatrols(now){
+    spawnElites(game,now);
     const g=game,h=g.hero;
     if(g.advanceAt||g.fighting||g.campaignEnemy?.boss||g.returnPortal)return;
     g.patrols=g.patrols.filter(foe=>foe.hp>0);
@@ -1740,12 +1798,12 @@ function addPatrol(now,entry,from=null){
 }
 // A shared monster belongs to one run. Only that run can settle the kill.
 function combatTargets(g,report=false){
-    return [g.campaignEnemy,...g.patrols].filter(f=>f?.hp>0).map(f=>{
+    return [g.campaignEnemy,...g.patrols,...g.elites].filter(f=>f?.hp>0).map(f=>{
         if(!f.combatKey)g.requestTargets=true;
         f.combatKey??=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
         const contact=report&&f.justHit?f.contacts:undefined;
         if(report)f.justHit=false;
-        return {contact,key:f.combatKey,kind:f.boss?'boss':f.patrol?'patrol':'main',
+        return {contact,key:f.combatKey,kind:f.boss?'boss':f.elite?'elite':f.patrol?'patrol':'main',
             focus:g.enemy===f&&!!(g.aim||g.motion||g.chain||f.contacts),face:f.face,
             turn:f.turn??0,hitTurn:f.hitTurn,swing:f.motion?{at:Math.floor(f.motion.start),dx:f.motion.dx,dy:f.motion.dy}:undefined,
             slot:stageEnemies.findIndex(e=>e.art===f.art),...storagePoint(f,g.scale),
@@ -1769,7 +1827,7 @@ function peerMonster(g,t,f){
     const base=stageEnemies[t.slot];
     if(!base)return null;
     if(!f)f={...base,owner:t.owner,key:t.key,seq:0,health:t.max,hp:t.hp,
-        name:t.kind==='boss'?g.stage.boss.name:base.name,face:1,range:enemyRange(base),
+        elite:t.kind==='elite',name:t.kind==='boss'?g.stage.boss.name:t.kind==='elite'?'정예 '+base.name:base.name,face:1,range:enemyRange(base),
         attackAt:Infinity,form:g.stage.number,boss:t.kind==='boss',motion:null,slow:0};
     f.updated=performance.now();
     f.face=t.face===-1?-1:1;
@@ -1778,7 +1836,7 @@ function peerMonster(g,t,f){
     if(swing&&Number.isSafeInteger(swing.at)&&Number.isFinite(swing.dx)&&Number.isFinite(swing.dy)&&
         Math.hypot(swing.dx,swing.dy)<=1.01&&swing.at!==f.lastSwing){
         f.lastSwing=swing.at;
-        f.motion={start:gameTime(),length:f.boss?950:750,dx:swing.dx,dy:swing.dy,hit:false};
+        f.motion={start:gameTime(),length:f.boss?475:750,dx:swing.dx,dy:swing.dy,hit:false};
     }else if(!swing)f.motion=null;
     const pos=scalePoint(t,g.scale);
     f.walking=Number.isFinite(f.x)&&distance(f,pos)>.3;
@@ -1874,7 +1932,7 @@ function receiveCombat(g,data,result){
     }
     confirmMonsters(g,c.targets);
     for(const {key,damage,hp,victim,turn} of c.damage){
-        const foe=[g.campaignEnemy,...g.patrols].find(f=>f?.combatKey===key);
+        const foe=[g.campaignEnemy,...g.patrols,...g.elites].find(f=>f?.combatKey===key);
         if(foe)setPursuit(foe,victim,turn);
         if(!foe||foe.hp<=0||g.fighting||g.over||damage<=(foe.applied??0))continue;
         const delta=damage-(foe.applied??0);
@@ -1940,8 +1998,8 @@ async function saveProgress(force=false,enterBoss=false,partyAction){
     const now=gameTime();
     const g=game;
     if(!g)return;
-    const changed=[g.campaignEnemy,...g.patrols].some(f=>f?.hp>0&&!f.combatKey);
-    const contact=[g.campaignEnemy,...g.patrols].some(f=>f?.hp>0&&f.justHit);
+    const changed=[g.campaignEnemy,...g.patrols,...g.elites].some(f=>f?.hp>0&&!f.combatKey);
+    const contact=[g.campaignEnemy,...g.patrols,...g.elites].some(f=>f?.hp>0&&f.justHit);
     const interval=contact?0:g.requestTargets||changed?80:g.nearby?.length||g.shared?.length?200:g.alliance?560:1000;
     if(!force&&(g.stepping||now-lastSave<interval))return;
     const data=progressPayload();
@@ -2104,10 +2162,12 @@ async function recordPatrol(g,enemy,area){
 }
 async function defeat(enemy){
     if(enemy.owner)return;
+    if(game&&enemy.elite&&enemy.hp<=0){settleElite(game,enemy);return;}
     if(!game||game.fighting||game.enemy!==enemy)return;
     if(enemy.patrol){
         game.patrols=game.patrols.filter(foe=>foe!==enemy);
         selectEnemy(null);
+        if(enemy.guard){notice('battle-status',enemy.name+' 처치');return;}
         if(game.stage.patrolCredit){
             // Area attacks can defeat several patrols and the main enemy in one frame.
             const g=game,area=g.area;
@@ -2428,10 +2488,14 @@ function receiveCounter(g,t){
     const base=stageEnemies[t.slot],point=scalePoint(hit,g.scale);
     if(!base||distance(g.hero,point)>enemyRange(base)+8*enemyRangeScale||!canTravel(point,g.hero))return;
     const patrol=t.kind==='patrol';
-    enemyBlow({...point,boss:t.kind==='boss',damage:patrol?Math.max(1,Math.floor(base.damage*.55)):base.damage,
+    enemyBlow({...point,boss:t.kind==='boss',damage:t.kind==='elite'?Math.ceil(Math.max(...stageEnemies.filter(e=>!e.boss).map(e=>e.damage))*1.5):patrol?Math.max(1,Math.floor(base.damage*.55)):base.damage,
         effect:patrol?null:base.effect},gameTime());
 }
 function updateEnemy(foe,hero,now,dt){
+    if(foe.elite&&!foe.awake){
+        if(foe.hp===foe.health&&distance(foe,hero)>175*game.scale&&(!foe.victim||foe.victim===player.id))return;
+        foe.awake=true;
+    }
     const other=pursuitPoint(foe);
     if(!other&&foe.victim&&foe.victim!==player.id){foe.motion=null;return;}
     if(other)hero=other;
@@ -2479,8 +2543,8 @@ function updateEnemy(foe,hero,now,dt){
     }
     if(!airborne&&gap<=foe.range&&now>=foe.attackAt&&clear){
         const norm=Math.max(1,gap);
-        foe.motion={targetId,start:now,length:foe.boss?950:750,hit:false,dx:(hero.x-foe.x)/norm,dy:(hero.y-foe.y)/norm};
-        foe.attackAt=now+foe.interval;
+        foe.motion={targetId,start:now,length:foe.boss?475:750,hit:false,dx:(hero.x-foe.x)/norm,dy:(hero.y-foe.y)/norm};
+        foe.attackAt=now+foe.interval*(foe.boss ? .5 : 1);
     }
 }
 async function collect(drop,now){
@@ -2994,7 +3058,7 @@ function draw(now){
             ctx.fillText('마비 '+seconds+'초',0,-16);
         }
         ctx.fillStyle='#201521cc';ctx.fillRect(-16,-6,32,3);
-        ctx.fillStyle='#df6e57';ctx.fillRect(-16,-6,32*displayedHP(foe)/foe.health,3);
+        ctx.fillStyle=foe.elite?'#ffbf42':'#df6e57';ctx.fillRect(-16,-6,32*displayedHP(foe)/foe.health,3);
         ctx.fillStyle='#ffede5';ctx.textAlign='center';ctx.font='600 4.5px system-ui';
         ctx.fillText(foe.name,0,-9);
         ctx.restore();
