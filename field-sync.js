@@ -45,19 +45,28 @@ export function createFieldSync(url,roles,world,scalePoint,loadArt){
             if(peers.size>=64)return;
             peer={id,role,...target,liveAt:-Infinity};
             peers.set(id,peer);
-            loadArt(peer,g.stage.number);
+
         }
         if(peer.role!==role)return;
+        const form=data.form===10?10:g.stage.number;
+        if(peer.form!==form){peer.form=form;loadArt(peer,form);}
+        peer.equipped=typeof data.equipped==='string'?data.equipped:null;
+        const shot=data.shot;
+        if(shot&&Number.isSafeInteger(shot.seq)&&shot.seq!==peer.shot?.seq&&
+            Number.isFinite(shot.x)&&Number.isFinite(shot.y)&&Math.hypot(shot.x-x,shot.y-y)<800){
+            peer.shot={...scalePoint(shot,g.scale),seq:shot.seq,step:Number.isInteger(shot.step)&&shot.step>=0&&shot.step<5?shot.step:0};
+            peer.attackUntil=now+450;
+        }
         if(Math.hypot(peer.x-target.x,peer.y-target.y)>180)Object.assign(peer,target);
         peer.target=target;
         peer.seen=now;
-        if(live){
-            peer.liveAt=now;
+        if(live)peer.liveAt=now;
+        {
             peer.face=face===-1?-1:1;
             peer.hp=Number.isFinite(hp)?Math.max(0,Math.min(100,hp)):null;
             peer.fly=fly===true;
             if(attack===true)peer.attackUntil=now+350;
-        }else{peer.hp=null;peer.fly=false;}
+        }
     }
     function connect(now){
         deadline=now+10000;
@@ -116,7 +125,7 @@ export function createFieldSync(url,roles,world,scalePoint,loadArt){
         }
         if(now-sentAt<200||socket.bufferedAmount>8192)return;
         const state={id:p.id,role:p.role,x:Math.round(g.hero.x/g.scale),y:Math.round(g.hero.y/g.scale),
-            face:g.face===-1?-1:1,attack:!!g.motion,fly:!!g.flying,hp:Math.ceil(100*g.hp/g.stats.hp)};
+            equipped:g.motion?.id??p.equipped,form:g.formStage,shot:g.publicShot,face:g.face===-1?-1:1,attack:!!g.motion,fly:!!g.flying,hp:Math.ceil(100*g.hp/g.stats.hp)};
         const key=JSON.stringify(state);
         if(key===last&&now-sentAt<2000)return;
         publish(state);
@@ -128,3 +137,4 @@ export function createFieldSync(url,roles,world,scalePoint,loadArt){
     }
     return {tick,stop,fallback,get connected(){return joined;}};
 }
+

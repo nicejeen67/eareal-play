@@ -27,9 +27,9 @@ export function createChat(api,inputs,openAlliance){
         el('all').setAttribute('aria-pressed',!allied);
         el('alliance').setAttribute('aria-pressed',allied);
         form.hidden=allied&&!game.alliance;
-        el('join').hidden=!form.hidden||game.stage.number<5;
+        el('join').hidden=!form.hidden;
         if(form.hidden){
-            status.textContent=game.stage.number<5?'동맹 채팅은 5단계부터 열립니다.':'동맹 코드로 참여하세요.';
+            status.textContent='동맹 맺기에서 동료를 선택하세요.';
             return;
         }
         input.placeholder=allied?'동맹에게만 보내기':'전체 채팅 (Enter)';
@@ -128,10 +128,11 @@ export function createChat(api,inputs,openAlliance){
             if(!userId||loginId!==userId)legacyStarts.clear();
             game=g;player=id;loginId=userId;select('all');
         },
-        refreshAlliance(){if(channel==='alliance')select(channel);},
+        refreshAlliance(){if(game?.alliance&&!waiting){folded=false;select('alliance');}else if(channel==='alliance')select('all');},
         focus(){
             if(folded){folded=false;select(channel);}
             if(!form.hidden)input.focus();
         }
     };
 }
+
