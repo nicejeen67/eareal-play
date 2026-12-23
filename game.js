@@ -1027,15 +1027,9 @@ function hud(){
     const count=boss?boss.health-boss.hp:Math.min(goal,killCount(game));
     const entry=$('boss-entry');
     const opened=!!game.bossUnlocked;
-    $('boss-unlocked').hidden=!opened||game.clear;
-    if(opened){
-        notice('boss-clear',game.stage.number+'단계 일반 전투 클리어 · '+game.stage.boss.name);
-        notice('boss-place',bossLocation(game));
-    }
     entry.hidden=!!boss||(!opened&&!me.testTravel&&game.clear);
     if(!entry.hidden){
         notice('boss-entry',opened?bossEntryLabel(game):me.testTravel?'대장방 입장':bossGuide(game));
-        entry.title=areaName(game.stage.boss.area)+' · '+game.stage.boss.name;
     }
     if(game.shareUntil>performance.now())notice('battle-status',game.shareText);
     notice('battle-progress',(boss?'적중 ':'처치 ')+count+' / '+(boss?.health??goal));
@@ -1637,7 +1631,6 @@ function unlockBossDoor(g){
     if(!g.area&&!g.district.gates.some(gate=>gate.bossDoor)){
         const door={...scalePoint({x:1080,y:500},g.scale),to:g.stage.boss.area,bossDoor:true,short:'대장'};
         g.district.gates.push(door);
-        // Leave time to read the directions if the last fight ended on the threshold.
         if(distance(g.hero,door)<=35)g.entryGate=door.to;
     }
 }
@@ -2103,7 +2096,6 @@ async function recordPatrol(g,enemy,area){
     if(result.coin)coins.push({x:enemy.x+21,y:enemy.y+8,area,storedArea:area,enemy:result.enemy,value:result.coin});
     if(before<g.stage.killGoal-1&&g.index===g.stage.killGoal-1){
         unlockBossDoor(g);
-        notice('battle-status','일반 전투 클리어! '+bossLocation(g));
     }else{
         notice('battle-status',enemy.name+' 순찰 몹 처치'+(killCount(g)>before?' · 0.5마리 인정':'')+(result.coin?' · 300코인':''));
     }
@@ -2175,7 +2167,6 @@ async function defeat(enemy){
             if(thisGame.index===thisGame.stage.killGoal-1){
                 unlockBossDoor(thisGame);
                 selectEnemy(thisGame.patrols.find(foe=>foe.hp>0)??null);
-                notice('battle-status','일반 전투 클리어! '+bossLocation(thisGame));
                 return;
             }
             thisGame.spawnAt=performance.now()+Math.min(result.spawnDelay??respawnMs,respawnMs);
