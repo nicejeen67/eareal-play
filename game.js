@@ -685,16 +685,21 @@ function abilityHud(now){
     if(!orbit.hidden){
         const left=Math.ceil((g.spinUntil-now)/(1000*gameSpeed));
         orbit.disabled=left>0||g.over||g.fighting||g.stepping||!!g.burrow||!!g.motion;
-        orbit.title=spin;
+        orbit.title=hasFlame()?'화염 파동 · 마력 20% 소모 · 마법약으로 20% 회복 · 영원의 세계수 장착 시 최대 8회':spin;
         orbit.querySelector('span').textContent=left>0?left+'초':spin==='공중 3회전 발차기'?'회전 발차기':spin;
     }
     $('mp').max=g.stats.mp;$('mp').value=g.mp;
     notice('mp-number',Math.floor(g.mp)+' / '+g.stats.mp);
     const defense=totalDefense(g.stats.defense);
     $('defense-bar').value=defense;
-    $('magic-bar').value=g.stats.magic;
+    const flame=hasFlame()?flameStatus():null;
+    if(flame){
+        orbit.querySelector('span').textContent=flame.left+'회 '+flame.mana+'%';
+        orbit.setAttribute('aria-label','화염 파동 '+flame.left+'회 남음 · 마력 '+flame.mana+'%');
+    }else orbit.removeAttribute('aria-label');
+    $('magic-bar').value=flame?$('magic-bar').max*flame.mana/100:g.stats.magic;
     notice('battle-defense',defense+'%');
-    notice('battle-magic',String(g.stats.magic));
+    notice('battle-magic',flame?flame.mana+'%':String(g.stats.magic));
     for(const [slot,a] of Object.entries(abilities)){
         if(slot==='special'&&player.role==='control'){
             const wait=burrowWait();
@@ -875,7 +880,81 @@ const spinNames=['도끼 회전','칼 회전','지팡이 회전','회전 연사'
 function usesSpinKick(){
     return game.stage.number===1&&(player.role==='assault'||(player.role==='rapid'&&!player.equipped));
 }
+function hasFlame(){
+    return player?.role==='support'&&game?.stage.number>=6;
+}
+function flameStatus(){
+    const {used=0,mana=100}=player.relics?.flame?.[game.stage.number]??{};
+    const limit=player.equipped==='relic_staff_5'?8:5;
+    return {used,mana,left:Math.max(0,limit-used),limit};
+}
+async function castFlame(g){
+    const {used,left,mana}=flameStatus();
+    if(g.flameWave||g.readyTime||g.advanceAt||g.returnPortal)return;
+    if(!left)return notice('battle-status',used<8?'기본 5회 소진 · 영원의 세계수 장착 시 추가 사용 가능':'이번 단계의 불꽃 마법을 모두 사용했습니다.');
+    if(mana<20)return notice('battle-status','마력 부족 · 마법약 1개로 20% 충전할 수 있습니다.');
+    const range=(player.equipped?weaponReach(player.equipped):115*g.reachScale)*(gameTime()<g.rangeUntil?1+g.rangeBoost:1);
+    const origin={x:g.hero.x,y:g.hero.y,area:g.area};
+    busy=true;
+    try{
+        const result=await api('/stage/flame',{player:player.id,run:g.run,used});
+        if(game!==g)return;
+        setPlayer(result.player);
+        if(g.over||g.area!==origin.area)return;
+        const now=gameTime();
+        g.flameWave={...origin,range,start:now,hit:new Set(),cast:result.flame.used};
+        g.spinUntil=now+1150*gameSpeed;
+        weaponSound({staff:true,grade:5},'support');
+        notice('battle-status','화염 파동 · 마력 '+result.flame.mana+'% · '+flameStatus().left+'회 남음');
+        hud();
+    }catch(e){if(!sessionError(e))notice('battle-status',e.message);}
+    finally{busy=false;}
+}
+function updateFlame(g,now){
+    const wave=g.flameWave;
+    if(wave.area!==g.area){g.flameWave=null;return;}
+    const age=(now-wave.start)/gameSpeed;
+    if(!wave.done){
+        wave.radius=wave.range*Math.min(1,age/820);
+        const targets=spinTargets(wave,wave.radius).sort((a,b)=>Number(a===g.campaignEnemy)-Number(b===g.campaignEnemy));
+        for(const foe of targets){
+            if(wave.hit.has(foe)||foe.hp<=0)continue;
+            wave.hit.add(foe);
+            const damage=foe.boss?1:foe.elite?Math.ceil(foe.health*.6):foe.hp;
+            hitEffect(foe,{x:foe.x,y:foe.y-20},'#ffad38');
+            if(foe.owner){assistStrike(foe,damage,false,null,wave.cast);continue;}
+            strikeTarget(foe,damage,false);
+            if(foe.hp<=0){selectEnemy(foe);defeat(foe);}
+        }
+        wave.done=age>=820;
+    }
+    if(age>=1150)g.flameWave=null;
+}
+function drawFlame(ctx,wave,now){
+    const age=(now-wave.start)/gameSpeed,r=wave.radius??0;
+    if(r<1)return;
+    ctx.save();
+    ctx.translate(wave.x,wave.y);
+    ctx.globalAlpha*=clamp((1150-age)/330,0,1);
+    const ground=ctx.createRadialGradient(0,0,0,0,0,r);
+    ground.addColorStop(0,'#31141a33');ground.addColorStop(.68,'#66190b70');
+    ground.addColorStop(.94,'#ff5303ae');ground.addColorStop(1,'#ffcf60cc');
+    ctx.fillStyle=ground;ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();
+    ctx.globalCompositeOperation='lighter';
+    for(let i=0;i<100;i++){
+        const a=i*2.39996,phase=(age/470+i*.38197)%1;
+        const d=r*(1-.36*phase),x=d*Math.cos(a),y=d*Math.sin(a);
+        const h=(6+15*(.5+.5*Math.sin(i*37+age*.014)))*(1-phase);
+        ctx.fillStyle=i%3?'#ff54058c':'#ffbf5dad';
+        ctx.beginPath();ctx.moveTo(x-3,y);
+        ctx.quadraticCurveTo(x-4,y-h*.6,x+Math.sin(i+age*.01)*5,y-h);
+        ctx.quadraticCurveTo(x+5,y-h*.4,x+3,y);ctx.fill();
+    }
+    ctx.lineWidth=1.6;ctx.strokeStyle='#ffce74';ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.stroke();
+    ctx.restore();
+}
 function spinName(){
+    if(hasFlame())return '화염 파동';
     const row=weaponRow(player.equipped,items[player.equipped]);
     if(row!==undefined)return spinNames[row];
     if(player.equipped)return player.equipped.endsWith('w4')?'회전 타격':'회전 사격';
@@ -905,6 +984,7 @@ async function startSpin(){
         notice('battle-status',name+' · '+Math.ceil((g.spinUntil-now)/(1000*gameSpeed))+'초 후 사용 가능');
         return;
     }
+    if(hasFlame())return castFlame(g);
     let damage=g.stats.attack*(rapidKick?1.5:1);
     if(id){
         const base=await weaponDamage(id,item,true);
@@ -1896,7 +1976,7 @@ function displayedHP(foe){
     for(const hit of foe.pendingHits??[])if(!hit.seq||hit.seq>foe.seq)hp-=hit.amount;
     return Math.max(0,hp);
 }
-function assistStrike(foe,power,twice,weapon){
+function assistStrike(foe,power,twice,weapon,flame){
     const g=game,id=player.id;
     const hit={amount:(foe.boss?1:power)*(twice?2:1)};
     (foe.pendingHits??=new Set()).add(hit);
@@ -1906,7 +1986,7 @@ function assistStrike(foe,power,twice,weapon){
         if(game!==g||g.over||foe.hp<=0||!sharedEnemies(g).includes(foe))return;
         hit.seq=foe.seq+1;
         foe.sentAt=performance.now();
-        const result=await api('/stage/assist',{player:id,run:g.run,owner:foe.owner,key:foe.key,seq:hit.seq,power,twice,weapon});
+        const result=await api('/stage/assist',{player:id,run:g.run,owner:foe.owner,key:foe.key,seq:hit.seq,power,twice,weapon,flame});
         if(game!==g)return;
         foe.seq=Math.max(foe.seq,result.seq);
         foe.hp=Math.min(foe.hp,result.hp);
@@ -2639,6 +2719,7 @@ function update(now,dt){
         else if(g.campaignEnemy)notice('battle-status',g.campaignEnemy.name+' 등장 · 미니맵 또는 다음 몹 위치 버튼으로 확인하세요.');
     }
     updateResources(g,now);
+    if(g.flameWave)updateFlame(g,now);
     if(g.potion)updateStopPotion(g,now);
     if(menuOpen()||g.stepping){
         // A local menu cannot pause the fight on another player's screen.
@@ -2875,6 +2956,7 @@ function draw(now){
         groundMarker(shop,'매장','#97f0b9');
     }
     drawAtmosphere(ctx,g,now,cameraWidth,cameraHeight);
+    if(g.flameWave)drawFlame(ctx,g.flameWave,now);
     for(const gate of g.district.gates){
         if(gate.mapOnly&&g.target?.room!==gate.to)continue;
         if(gate.x<g.camera.x-100||gate.x>g.camera.x+cameraWidth+100||
@@ -3948,7 +4030,7 @@ async function activateItem(id,panel,slot,release=false){
         if(!equip)consumable(id);
         const recovered=Math.round((game.hp-previousHp)*10)/10;
         setPlayer(result.player);
-        const effect=id==='m3'?' · 약병 투척':
+        const effect=hasFlame()&&!equip&&item.category==='마법'?' · 마력 '+flameStatus().mana+'%':id==='m3'?' · 약병 투척':
             id==='stepPotion'?' · '+stepStatus():item.category==='방어'?' · 받는 피해 '+armorProtection(id)+'% 감소':
             recovered>0?' · 체력 +'+recovered:item.category==='음식'?' · 체력이 이미 가득 찼습니다.':'';
         refreshItems(panel,item.name+(release?' 해제':equip?' 착용':' 사용 완료')+effect);
