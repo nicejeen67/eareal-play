@@ -146,7 +146,7 @@ function burrowPosition(g,now){
 const gameTime=()=>game?.readyTime??performance.now()*gameSpeed;
 const inputs=new Set();
 import {createChat} from './chat.js?v=party4';
-import {createFieldSync} from './field-sync.js?v=monsters6';
+import {createFieldSync} from './field-sync.js?v=hunt8';
 const fieldSync=createFieldSync(typeof fieldSocketURL==='undefined'?null:fieldSocketURL,roles,WORLD,scalePoint,(peer,stage)=>{
     loadStageOutfit(peer.role,stage).then(art=>{if(peer.form===stage)peer.outfit=art;});
     loadGaits(peer.role,stage);
@@ -1696,34 +1696,47 @@ function spawnEnemy(saved=null,enterRoom=false){
                 home:position,attackAt:gameTime()+1450,slow:0,motion:null,face:game.hero.x<position.x?-1:1};
     if(!game.enemy)selectEnemy(game.campaignEnemy);
 }
+const patrolLimit=5;
 function spawnRoomPatrols(respawn=false){
     const g=game,now=gameTime();
     if(g.advanceAt||g.over)return;
+    g.lastEncounter={x:g.hero.x,y:g.hero.y,area:g.area};
     for(let slot=g.patrols.length;slot<2;slot++)addPatrol(now,!respawn);
     g.patrolAt=now+1000*gameSpeed;
 }
 function updatePatrols(now){
     const g=game,h=g.hero;
-    if(g.advanceAt||g.fighting||g.campaignEnemy?.boss)return;
-    const main=g.campaignEnemy;
-    if(g.district.field&&main&&!pursuitPoint(main)&&main.hp>0&&!(now<main.stopUntil)&&!g.chain&&!g.motion&&distance(h,main)>Math.max(800,cameraWidth)){
-        const position=randomSpawn(140,220);
-        if(position!==h)Object.assign(main,position,{home:position,route:[],motion:null,attackAt:now+1450});
-    }
-    g.patrols=g.patrols.filter(foe=>foe.hp>0&&(pursuitPoint(foe)||now<foe.stopUntil||distance(foe,h)<440||(foe===g.enemy&&(g.aim||g.chain||g.motion))));
+    if(g.advanceAt||g.fighting||g.campaignEnemy?.boss||g.returnPortal)return;
+    g.patrols=g.patrols.filter(foe=>foe.hp>0);
     if(g.enemy?.patrol&&!g.patrols.includes(g.enemy))selectEnemy(g.campaignEnemy);
-    if(g.clear||g.bossUnlocked){
-        // Wait for the last guard as well as the regular enemy before refilling the field.
-        if(!g.campaignEnemy&&!g.patrols.length&&!g.spawnAt)g.spawnAt=performance.now()+1500;
+    const cleared=g.clear||g.bossUnlocked;
+    if(cleared&&!g.campaignEnemy&&!g.patrols.length){
+        if(!g.spawnAt)g.spawnAt=performance.now()+1500;
         return;
     }
-    if(g.patrols.length>=2||now<g.patrolAt)return;
+    if(g.patrols.length>=patrolLimit||now<g.patrolAt)return;
+    const from=g.lastEncounter??h;
+    const moved=distance(h,from)>=160*g.scale;
+    const nearby=livingEnemies().filter(f=>distance(f,h)<170*g.scale).length;
+    const reinforce=moved&&nearby<2;
+    if(!reinforce&&(cleared||g.patrols.length>=2))return;
     g.patrolAt=now+1000*gameSpeed;
-    addPatrol(now,false);
+    if(addPatrol(now,false,reinforce?from:null)){
+        g.lastEncounter={x:h.x,y:h.y,area:g.area};
+        g.requestTargets=true;
+    }
 }
-function addPatrol(now,entry){
+function addPatrol(now,entry,from=null){
     const g=game,h=g.hero;
-    const position=randomSpawn(g.scale>1?100:75,155);
+    if(g.patrols.length>=patrolLimit)return;
+    // Prefer a reachable point ahead of the player. Keep existing pursuers in place.
+    let position=h;
+    if(from){
+        const dx=h.x-from.x,dy=h.y-from.y;
+        position=randomEnemyPosition(h,enemyExclusionZones(),Math.random,85*g.scale,155*g.scale,
+            p=>(p.x-h.x)*dx+(p.y-h.y)*dy>0);
+    }
+    if(position===h)position=randomSpawn(g.scale>1?100:75,155);
     if(position===h)return;
     const types=stageEnemies.filter(foe=>!foe.boss);
     const kind=types[Math.floor(Math.random()*types.length)];
@@ -2375,7 +2388,7 @@ function setPursuit(foe,victim,turn){
     if(old===victim)return;
     foe.motion=null;foe.counter=null;foe.route=[];foe.routeAt=0;
     foe.attackAt=gameTime()+250;
-    foe.pursuing=true;
+    foe.walking=false;
 }
 function enemyBlow(foe,now){
     if(game.over||game.flying||game.motion?.triple&&game.stage.number>=2)return;
@@ -2404,7 +2417,9 @@ function updateEnemy(foe,hero,now,dt){
     if(other)hero=other;
     const targetId=other?foe.victim:player.id;
     if(foe.motion&&foe.motion.targetId!==targetId)foe.motion=null;
-    if((other?other.fly:game.flying)||now<foe.stun||now<foe.stopUntil)return;
+    const airborne=other?other.fly:game.flying;
+    if(airborne)foe.motion=null;
+    if(now<foe.stun||now<foe.stopUntil)return;
     const gap=distance(hero,foe);
     if(foe.motion){
         const swing=foe.motion,progress=(now-swing.start)/swing.length;
@@ -2423,21 +2438,26 @@ function updateEnemy(foe,hero,now,dt){
         if(progress>=1)foe.motion=null;
         return;
     }
-    if(!foe.boss&&!other&&distance(hero,foe.home)>=230&&!(foe.pursuing&&gap<=520*game.scale))return;
     if(Math.abs(hero.x-foe.x)>1)foe.face=hero.x<foe.x?-1:1;
-    if(gap>foe.range-8*enemyRangeScale){
+    const clear=canTravel(foe,hero);
+    if(!clear||gap>foe.range-8*enemyRangeScale){
         let target=hero;
-        if(!canTravel(foe,hero)){
-            if(now>=(foe.routeAt??0)){
+        if(!clear){
+            if(!foe.route||now>=(foe.routeAt??0)){
                 foe.route=routeTo(foe,hero);
-                foe.routeAt=now+400;
+                foe.routeAt=now+(gap>500?800:360);
             }
-            if(foe.route.length&&distance(foe,foe.route[0])<5)foe.route.shift();
+            while(foe.route.length&&distance(foe,foe.route[0])<3)foe.route.shift();
             target=foe.route[0];
+        }else{
+            foe.route=null;foe.routeAt=0;
         }
-        if(target)moveToward(foe,target,(now<foe.slow?26:foe.speed)*dt);
+        // Close the gap on long runs, then return to the normal speed near melee range.
+        const catchUp=Math.min(1,Math.max(0,(gap-115*game.scale)/(200*game.scale)));
+        const speed=now<foe.slow?26:foe.speed+Math.max(0,245-foe.speed)*catchUp;
+        if(target)moveToward(foe,target,speed*dt);
     }
-    if(gap<=foe.range&&now>=foe.attackAt&&canTravel(foe,hero)){
+    if(!airborne&&gap<=foe.range&&now>=foe.attackAt&&clear){
         const norm=Math.max(1,gap);
         foe.motion={targetId,start:now,length:foe.boss?950:750,hit:false,dx:(hero.x-foe.x)/norm,dy:(hero.y-foe.y)/norm};
         foe.attackAt=now+foe.interval;

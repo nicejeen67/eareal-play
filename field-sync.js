@@ -64,7 +64,7 @@ export function createFieldSync(url,roles,world,scalePoint,loadArt,readTargets,w
                 spin:shot.spin===true,step:Number.isInteger(shot.step)&&shot.step>=0&&shot.step<5?shot.step:0};
             peer.attackUntil=now+450;
         }
-        if(live&&Array.isArray(data.monsters))readTargets?.(g,id,data.monsters.slice(0,3),{x,y});
+        if(live&&Array.isArray(data.monsters))readTargets?.(g,id,data.monsters.slice(0,6),{x,y});
         if(livePosition)return;
         if(Math.hypot(peer.x-target.x,peer.y-target.y)>180)Object.assign(peer,target);
         peer.target=target;
@@ -87,7 +87,7 @@ export function createFieldSync(url,roles,world,scalePoint,loadArt,readTargets,w
         };
         ws.onclose=ws.onerror=()=>{if(ws===socket)fail();};
         ws.onmessage=({data})=>{
-            if(ws!==socket||typeof data!=='string'||data.length>2048)return;
+            if(ws!==socket||typeof data!=='string'||data.length>4096)return;
             let msg;
             try{msg=JSON.parse(data);}catch{return;}
             if(!msg)return;
