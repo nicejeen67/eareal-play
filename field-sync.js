@@ -1,7 +1,7 @@
 // Public, cosmetic state only. Never use these messages for combat, rewards or alliance membership.
 export function createFieldSync(url,roles,world,scalePoint,loadArt){
     let owner,room,socket,joined=false,ref=0,retryAt=0,delay=1000,deadline,heartbeat,pending;
-    let sentAt,last,peers=new Map();
+    let sentAt,last,lastShot,peers=new Map();
     function send(event,payload,topic=room){
         const id=String(++ref);
         socket.send(JSON.stringify({topic,event,payload,ref:id}));
@@ -36,7 +36,7 @@ export function createFieldSync(url,roles,world,scalePoint,loadArt){
         if(!Number.isSafeInteger(id)||id<=0||id===owner.id)return;
         const now=performance.now();
         let peer=peers.get(id);
-        if(!live&&peer&&now-peer.liveAt<5000)return;
+        const livePosition=!live&&peer&&now-peer.liveAt<5000;
         if(live&&data.left===true){peers.delete(id);return;}
         if(typeof role!=='string'||!Object.hasOwn(roles,role)||!Number.isFinite(x)||!Number.isFinite(y))return;
         const g=owner.game,target=scalePoint({x,y},g.scale);
@@ -50,13 +50,21 @@ export function createFieldSync(url,roles,world,scalePoint,loadArt){
         if(peer.role!==role)return;
         const form=data.form===10?10:g.stage.number;
         if(peer.form!==form){peer.form=form;loadArt(peer,form);}
-        peer.equipped=typeof data.equipped==='string'?data.equipped:null;
-        const shot=data.shot;
-        if(shot&&Number.isSafeInteger(shot.seq)&&shot.seq!==peer.shot?.seq&&
+        // Legacy movement packets omit equipment. Merge combat independently of position.
+        if(typeof data.equipped==='string'||data.equipped===null)peer.equipped=data.equipped;
+        let shot=data.shot;
+        if(!shot&&attack===true&&!peer.attacking&&peer.equipped){
+            shot={seq:-Math.round(now*1000),x:x+(face===-1?-55:55),y,weapon:peer.equipped};
+        }
+        if(live)peer.attacking=attack===true;
+        if(shot&&Number.isSafeInteger(shot.seq)&&!peer.recentShots?.includes(shot.seq)&&
             Number.isFinite(shot.x)&&Number.isFinite(shot.y)&&Math.hypot(shot.x-x,shot.y-y)<800){
-            peer.shot={...scalePoint(shot,g.scale),seq:shot.seq,step:Number.isInteger(shot.step)&&shot.step>=0&&shot.step<5?shot.step:0};
+            peer.recentShots=[shot.seq,...(peer.recentShots??[]).slice(0,7)];
+            peer.shot={...scalePoint(shot,g.scale),seq:shot.seq,weapon:typeof shot.weapon==='string'?shot.weapon:peer.equipped,
+                spin:shot.spin===true,step:Number.isInteger(shot.step)&&shot.step>=0&&shot.step<5?shot.step:0};
             peer.attackUntil=now+450;
         }
+        if(livePosition)return;
         if(Math.hypot(peer.x-target.x,peer.y-target.y)>180)Object.assign(peer,target);
         peer.target=target;
         peer.seen=now;
@@ -123,12 +131,14 @@ export function createFieldSync(url,roles,world,scalePoint,loadArt){
             heartbeat=now;
             pending=send('heartbeat',{},'phoenix');
         }
-        if(now-sentAt<200||socket.bufferedAmount>8192)return;
+        const newShot=g.publicShot&&g.publicShot.seq!==lastShot;
+        if((!newShot&&now-sentAt<200)||socket.bufferedAmount>8192)return;
         const state={id:p.id,role:p.role,x:Math.round(g.hero.x/g.scale),y:Math.round(g.hero.y/g.scale),
-            equipped:g.motion?.id??p.equipped,form:g.formStage,shot:g.publicShot,face:g.face===-1?-1:1,attack:!!g.motion,fly:!!g.flying,hp:Math.ceil(100*g.hp/g.stats.hp)};
+            equipped:p.equipped??null,form:g.formStage,shot:g.publicShot,face:g.face===-1?-1:1,attack:!!g.motion,fly:!!g.flying,hp:Math.ceil(100*g.hp/g.stats.hp)};
         const key=JSON.stringify(state);
         if(key===last&&now-sentAt<2000)return;
         publish(state);
+        lastShot=g.publicShot?.seq;
         last=key;
         sentAt=now;
     }

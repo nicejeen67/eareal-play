@@ -146,7 +146,7 @@ function burrowPosition(g,now){
 const gameTime=()=>game?.readyTime??performance.now()*gameSpeed;
 const inputs=new Set();
 import {createChat} from './chat.js?v=party4';
-import {createFieldSync} from './field-sync.js?v=party4';
+import {createFieldSync} from './field-sync.js?v=weapons5';
 const fieldSync=createFieldSync(typeof fieldSocketURL==='undefined'?null:fieldSocketURL,roles,WORLD,scalePoint,(peer,stage)=>{
     loadStageOutfit(peer.role,stage).then(art=>{if(peer.form===stage)peer.outfit=art;});
     loadGaits(peer.role,stage);
@@ -907,7 +907,7 @@ async function startSpin(){
     }
     let damage=g.stats.attack*(rapidKick?1.5:1);
     if(id){
-        const base=await weaponDamage(id,item);
+        const base=await weaponDamage(id,item,true);
         if(base==null||g!==game||g.over)return;
         now=gameTime();
         damage=base*(volley?1:1.5);
@@ -1837,7 +1837,7 @@ function receiveField(g,data,result){
     }
     for(let i=loot.length-1;i>=0;i--){
         const d=loot[i];
-        if(!d.pending&&d.confirmed&&d.area===g.area&&!live.has((d.owner??player.id)+'/'+d.enemy+'/'+d.until))loot.splice(i,1);
+        if(!d.pending&&(d.confirmed||d.until&&data.savedAt>d.created)&&d.area===g.area&&!live.has((d.owner??player.id)+'/'+d.enemy+'/'+d.until))loot.splice(i,1);
     }
 }
 function progressPayload(){
@@ -1978,7 +1978,8 @@ function strikeTarget(foe,power,twice=gameTime()<game.twinUntil,assisted=false){
     }
 }
 function addLoot(drop){
-    drop.expires??=Date.now()+30000;
+    drop.created=Date.now();
+    drop.expires??=drop.created+30000;
     if(drop.enemy<0)loot.unshift(drop);
     else loot.push(drop);
 }
@@ -2233,14 +2234,16 @@ async function weaponAttack(now,jump=false){
     if(!animated.bow){game.target=null;game.path=[];}
 }
 // One use per activation, including the final attack of a worn-out weapon.
-async function weaponDamage(id,weapon){
+async function weaponDamage(id,weapon,spin=false){
     const now=gameTime();
     let damage=weapon.damage;
     if(weapon.category==='무기'){
         const current=game;
         busy=true;current.fighting=true;
         try{
-            const result=await api('/inventory/strike',{player:player.id,run:game.run,item:player.equipped});
+            const aim=game.enemy?storagePoint(game.enemy,game.scale):undefined;
+            const result=await api('/inventory/strike',{player:player.id,run:game.run,item:id,aim,spin,step:game.swingWeapon===id?game.swingStep:0});
+            current.strikeSeq=result.visualSeq??Date.now();
             if(current!==game)return;
             setPlayer(result.player);
             damage=result.damage;
@@ -2836,14 +2839,23 @@ function draw(now){
             const height=heroHeight*heroScale*g.actorScale,color=peerColor(actor);
             const lift=actor.fly?height*.35:0,attacking=actor.attackUntil>performance.now();
             ctx.save();
-            const id=Object.hasOwn(items,actor.equipped)&&items[actor.equipped].category==='무기'?actor.equipped:null;
+            const validWeapon=key=>typeof key==='string'&&Object.hasOwn(items,key)&&items[key].category==='무기';
+            const held=actor.equipped===undefined?g.roster?.find(p=>p.id===actor.id)?.equipped:actor.equipped;
+            const id=validWeapon(held)?held:null;
+            if(id)weaponTexture(id,items[id]);
             const visual={role:actor.role,form:actor.form,outfit:actor.outfit,face:actor.face,lift,held:id,gait:actor.walking?'walk':null};
             if(actor.shot&&actor.seenShot!==actor.shot.seq){
                 actor.seenShot=actor.shot.seq;
-                if(id){
-                    const model={hero:actor,formStage:actor.form,flying:actor.fly,swingWeapon:id,swingStep:actor.shot.step};
-                    const m=weaponMotion(model,id,items[id],actor.shot,now,0,false,actor.walking,false,height,height,actor.role);
-                    m.id=id;m.grade=items[id].grade??1;m.move.length/=weaponAttackSpeed;
+                const attackId=validWeapon(actor.shot.weapon)?actor.shot.weapon:id;
+                if(attackId){
+                    const model={hero:actor,formStage:actor.form,flying:actor.fly,swingWeapon:attackId,swingStep:actor.shot.step};
+                    const m=weaponMotion(model,attackId,items[attackId],actor.shot,now,0,false,actor.walking,false,height,height,actor.role);
+                    m.id=attackId;m.grade=items[attackId].grade??1;m.move.length/=weaponAttackSpeed;
+                    if(actor.shot.spin){
+                        const row=weaponRow(attackId,items[attackId]),volley=row===3||m.ordinary&&!m.close;
+                        Object.assign(m,{spin:true,orbit:row===4,volley,shotCount:row===3?volleySize:spinTurns,range:height*1.6});
+                        m.move.length=spinTurns*(volley?900:m.orbit?680:510)/weaponAttackSpeed;
+                    }
                     actor.swing=m;
                 }
             }
@@ -2851,6 +2863,12 @@ function draw(now){
             if(m){
                 const t=(now-m.start)/m.move.length;
                 if(t>=1)actor.swing=null;
+                else if(m.spin){
+                    const rig=spinVisual(m,t,spinTurns,height);
+                    Object.assign(visual,{rig,fraction:rig.drawPhase,lift:rig.lift,gait:null,held:m.id});
+                    if(m.orbit)drawMoonOrbit(ctx,actor,m,now,spinTurns,false);
+                    else drawSpinArc(ctx,actor,rig,t,false);
+                }
                 else{
                     Object.assign(visual,poseOffset(m,t),{face:m.face,pose:m,rig:m,fraction:t,gait:null});
                     if((m.bow||m.bolt||m.moon)&&t>=m.release&&!m.origin)releaseShot(m,actor,height);
@@ -2858,7 +2876,10 @@ function draw(now){
                 }
             }
             sprite('hero-'+actor.role,actor,height,now,color,visual);
-            if(actor.swing&&(m.moon||visual.fraction<=m.move.impact))drawFlight(ctx,m,now,height);
+            if(actor.swing&&m.spin){
+                if(m.orbit)drawMoonOrbit(ctx,actor,m,now,spinTurns,true);
+                else drawSpinArc(ctx,actor,visual.rig,(now-m.start)/m.move.length,true);
+            }else if(actor.swing&&(m.moon||visual.fraction<=m.move.impact))drawFlight(ctx,m,now,height);
 
             ctx.translate(actor.x,actor.y-lift);
             drawRisingLight(ctx,actor,height,true);
@@ -3034,10 +3055,12 @@ function tick(timestamp){
         for(let i=loot.length-1;i>=0;i--)if(loot[i].expires<=Date.now())loot.splice(i,1);
         update(now,dt);
         if(game){
-            const m=game.motion,e=m?.enemy??game.enemy;
+            const m=game.motion,e=m?.enemy??game.enemy??{x:game.hero.x+game.face*55,y:game.hero.y};
             if(m&&e&&game.lastMotion!==m){
                 game.lastMotion=m;
-                game.publicShot={...storagePoint(e,game.scale),seq:Math.round(performance.now()*1000),step:m.step??0};
+                const seq=(m.weapon||m.spin)&&game.strikeSeq?game.strikeSeq:Math.round(performance.now()*1000);
+                game.strikeSeq=null;
+                game.publicShot={...storagePoint(e,game.scale),seq,step:m.step??0,weapon:m.id??player.equipped,spin:!!m.spin};
                 game.shotEnd=performance.now()+1600;
             }else if(performance.now()>game.shotEnd)game.publicShot=null;
         }
