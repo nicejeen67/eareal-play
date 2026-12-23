@@ -687,7 +687,7 @@ function cast(slot,manual=false){
     const special=slot==='special',wingFlight=special&&hasWings();
     let foe;
     if(range){
-        const candidates=livingEnemies().filter(e=>distance(h,e)<=range&&canTravel(h,e));
+        const candidates=attackTargets().filter(e=>distance(h,e)<=range&&canTravel(h,e));
         foe=candidates.includes(g.enemy)?g.enemy:candidates.sort((a,b)=>distance(h,a)-distance(h,b))[0];
         if(!foe&&!wingFlight){notice('battle-status','사거리 안에 적이 없습니다. 적에게 더 가까이 이동하세요.');return;}
         if(foe){
@@ -751,7 +751,7 @@ function seraelHits(stats){
 function settleBurst(m,part){
     const g=game,h=g.hero;
     while(m.shots.length<3&&part*3>=m.shots.length+m.pose.release){
-        const candidates=livingEnemies().filter(e=>distance(h,e)<=m.range&&canTravel(h,e));
+        const candidates=attackTargets().filter(e=>distance(h,e)<=m.range&&canTravel(h,e));
         const target=candidates.includes(m.enemy)?m.enemy:candidates.sort((a,b)=>distance(h,a)-distance(h,b))[0];
         if(target)m.enemy=target;
         const i=m.shots.length,foe=m.enemy;
@@ -783,7 +783,7 @@ function settleSpecial(motion,part){
     if(motion.triple&&motion.hits.length&&!game.fighting){
         if(foe.hp<=0){
             const range=castRange('rapid','special')*game.reachScale;
-            const next=livingEnemies().filter(e=>distance(hero,e)<=range&&canTravel(hero,e))
+            const next=attackTargets().filter(e=>distance(hero,e)<=range&&canTravel(hero,e))
                 .sort((a,b)=>distance(foe,a)-distance(foe,b))[0];
             if(next)foe=motion.enemy=next;
         }
@@ -853,7 +853,7 @@ function spinProfile(){
     return {id,item,row,ordinary,close,orbit,volley,range};
 }
 function spinTargets(origin,range){
-    return livingEnemies().filter(foe=>distance(origin,foe)<=range&&canTravel(origin,foe));
+    return attackTargets().filter(foe=>distance(origin,foe)<=range&&canTravel(origin,foe));
 }
 async function startSpin(){
     const g=game,name=spinName(),{id,item,row,ordinary,close,orbit,volley,range}=spinProfile();
@@ -998,6 +998,7 @@ function hud(){
         notice('boss-entry',opened?bossEntryLabel(game):me.testTravel?'대장방 입장':bossGuide(game));
         entry.title=areaName(game.stage.boss.area)+' · '+game.stage.boss.name;
     }
+    if(game.shareUntil>performance.now())notice('battle-status',game.shareText);
     notice('battle-progress',(boss?'적중 ':'처치 ')+count+' / '+(boss?.health??goal));
     $('kill-meter').max=boss?.health??goal;
     $('kill-meter').value=count;
@@ -1315,6 +1316,10 @@ async function start(restart=false,prepare=false,transition=!restart&&!prepare,t
         }else if(!freshVisit&&response.spawnDelay>0)game.spawnAt=performance.now()+Math.min(response.spawnDelay,respawnMs);
         else spawnEnemy(!freshVisit&&state?.index===game.index?state:null,testBoss||(restart&&!cleared&&game.index===stage.killGoal-1));
         if(!game.campaignEnemy?.boss&&!game.advanceAt)spawnRoomPatrols();
+        if(!freshVisit&&game.campaignEnemy&&state?.index===game.index){
+            const f=game.campaignEnemy,t=state.targets?.find(v=>v.area===game.area&&v.kind===(f.boss?'boss':'main'));
+            if(t)Object.assign(f,{combatKey:t.key,contacts:t.hits,applied:t.applied});
+        }
         if(!expandedMap)paintDistrict();
         $('boss-prize').hidden=true;updateAbilityTitles();
         game.readyTime=performance.now()*gameSpeed;
@@ -1547,6 +1552,9 @@ function enemyExclusionZones(){
     excluded.push(...livingEnemies().map(foe=>({...foe,radius:66})));
     return excluded;
 }
+function attackTargets(){
+    return [...livingEnemies(),...sharedEnemies(game)];
+}
 function livingEnemies(){
     return [game.campaignEnemy,...game.patrols].filter(enemy=>enemy?.hp>0);
 }
@@ -1685,6 +1693,78 @@ function addPatrol(now,entry){
                     effect:null,home:position,attackAt:now+(entry?1450:1000),slow:0,motion:null,face:h.x<position.x?-1:1});
     return kind;
 }
+// A shared monster belongs to one run. Only that run can settle the kill.
+function combatTargets(g){
+    return [g.campaignEnemy,...g.patrols].filter(f=>f?.hp>0&&(!f.patrol||g.stage.patrolCredit)).map(f=>{
+        f.combatKey??=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
+        return {key:f.combatKey,kind:f.boss?'boss':f.patrol?'patrol':'main',
+            slot:stageEnemies.findIndex(e=>e.art===f.art),...storagePoint(f,g.scale),
+            max:f.health,hp:f.hp,hits:f.contacts??0,applied:f.applied??0};
+    });
+}
+function showShare(g,r){
+    if(!r||g.receipt===r.key)return;
+    g.receipt=r.key;
+    g.shareText='협력 처치 · 내 적중 '+r.hits+'/'+r.total+' · '+r.coins+'코인 · 경험치 +'+r.xp;
+    g.shareUntil=performance.now()+5000;
+    notice('battle-status',g.shareText);
+}
+function sharedEnemies(g){
+    return g.sharedArea===g.area&&performance.now()-g.sharedAt<6500?g.shared:[];
+}
+function assistStrike(foe,twice){
+    const g=game,id=player.id;
+    foe.pending=(foe.pending??Promise.resolve()).then(async()=>{
+        for(let i=0;i<(twice?2:1);i++){
+            if(game!==g||g.over||foe.hp<=0||!sharedEnemies(g).includes(foe))return;
+            const result=await api('/stage/assist',{player:id,run:g.run,owner:foe.owner,key:foe.key,seq:foe.seq+1});
+            if(game!==g)return;
+            foe.seq=Math.max(foe.seq,result.seq);
+            foe.hp=Math.min(foe.hp,result.hp);
+            notice('battle-status','협력 적중 '+foe.seq+'회 · '+foe.name+' 남은 체력 '+foe.hp);
+            if(!foe.hp&&g.enemy===foe)selectEnemy(null);
+        }
+    }).catch(e=>{
+        if(game===g&&!sessionError(e))notice('battle-status',e.message);
+    });
+}
+function receiveCombat(g,data,result){
+    const c=result.coop;
+    if(!c||!result.saved||g.area!==data.snapshot.area||data.savedAt<(g.coopTime??0))return;
+    g.coopTime=data.savedAt;
+    if($('coop-guide'))$('coop-guide').hidden=false;
+    if(c.receipt&&c.receipt.key!==g.receipt){
+        player.coins=c.coins;player.experience=c.xp;
+        showShare(g,c.receipt);
+    }
+    const previous=sharedEnemies(g);
+    g.shared=c.targets.map(t=>{
+        const base=stageEnemies[t.slot];
+        if(!base)return null;
+        const f=previous.find(e=>e.key===t.key&&e.owner===t.owner)??{
+            ...base,owner:t.owner,key:t.key,seq:0,health:t.max,hp:t.hp,
+            name:t.kind==='boss'?g.stage.boss.name:base.name,face:1,range:enemyRange(base),
+            attackAt:Infinity,form:g.stage.number,boss:t.kind==='boss',motion:null,slow:0
+        };
+        Object.assign(f,scalePoint(t,g.scale));
+        f.seq=Math.max(f.seq,t.seq);
+        f.hp=Math.min(f.hp,t.hp);
+        return f;
+    }).filter(f=>f?.hp>0);
+    g.sharedArea=g.area;g.sharedAt=performance.now();
+    if(g.enemy?.owner&&!g.shared.includes(g.enemy))selectEnemy(null);
+    for(const {key,damage} of c.damage){
+        const foe=[g.campaignEnemy,...g.patrols].find(f=>f?.combatKey===key);
+        if(!foe||foe.hp<=0||g.fighting||g.over||damage<=(foe.applied??0))continue;
+        const delta=damage-(foe.applied??0);
+        foe.applied=damage;
+        if(foe.boss){
+            for(let i=0;i<delta&&foe.hp>0;i++)strikeTarget(foe,1,false,true);
+        }else foe.hp-=delta;
+        hitEffect(g.hero,foe,'#70ffe2');
+        if(foe.hp<=0){selectEnemy(foe);defeat(foe);}
+    }
+}
 function progressPayload(){
     if(!game||!player||game.fighting||game.returnPortal)return null;
     const now=gameTime();
@@ -1697,12 +1777,12 @@ function progressPayload(){
     for(const field of ['guardReduction','rangeBoost','fastBoost','slowResist','dmgBoost'])snapshot[field]=game[field];
     snapshot.quickCharge=game.quickCharge;
     snapshot.shieldValue=game.shield*100/game.stats.hp;
-    return {player:player.id,run:game.run,snapshot,revision:game.revision,alliance:game.alliance,savedAt:Date.now(),leaving:!!game.leaving};
+    return {player:player.id,run:game.run,coop:1,targets:combatTargets(game),snapshot,revision:game.revision,alliance:game.alliance,savedAt:Date.now(),leaving:!!game.leaving};
 }
 async function saveProgress(force=false,enterBoss=false){
     const now=gameTime();
     const g=game;
-    if(!g||(!force&&(g.stepping||now-lastSave<(g.alliance?560:1400))))return;
+    if(!g||(!force&&(g.stepping||now-lastSave<(g.alliance||g.nearby?.length||g.shared?.length?560:1400))))return;
     const data=progressPayload();
     if(!data)return false;
     lastSave=now;
@@ -1720,6 +1800,7 @@ async function saveProgress(force=false,enterBoss=false){
         }
         if(data.alliance===g.alliance&&result.allies)g.allies=result.allies;
         fieldSync.fallback(g,data.snapshot.area,result.nearby);
+        receiveCombat(g,data,result);
         return result.saved;
     }
     catch(e){if(!sessionError(e))notice('battle-status','진행 저장에 실패했습니다. 연결을 확인하세요.');}
@@ -1794,9 +1875,16 @@ function followRoute(now,dt,speed,goal){
     }
 }
 // Boss life is measured in successful contacts, regardless of attack power.
-function strikeTarget(foe,power,twice=gameTime()<game.twinUntil){
+function strikeTarget(foe,power,twice=gameTime()<game.twinUntil,assisted=false){
+    if(!(power>0)||foe.hp<=0)return;
+    if(foe.owner){
+        impactSound(foe.boss,twice);
+        assistStrike(foe,twice);
+        return;
+    }
     if(foe.hp>0&&power>0)impactSound(foe.boss,twice&&(foe.boss?foe.hp>1:foe.hp>power));
     for(let i=0;i<(twice?2:1)&&foe.hp>0;i++){
+        if(!assisted)foe.contacts=(foe.contacts??0)+1;
         if(i)hitEffect(game.hero,{x:foe.x+12,y:foe.y-9},'#85faff');
         if(!foe.boss){foe.hp-=power;continue;}
         foe.hp--;foe.flashUntil=gameTime()+95;
@@ -1829,12 +1917,13 @@ function killCount(g){
 async function recordPatrol(g,enemy,area){
     if(game!==g)return;
     const before=killCount(g);
-    const result=await api('/stage/patrol',{player:player.id,run:g.run,count:g.patrolKills+1,
+    const result=await api('/stage/patrol',{player:player.id,run:g.run,count:g.patrolKills+1,targetKey:enemy.combatKey,contacts:enemy.contacts,
         respawn:enemy.respawn,point:{...storagePoint(enemy,g.scale),area}});
     if(game!==g)return;
     g.patrolKills=result.patrolKills;
     g.index=result.progress;
     player.experience=result.experience;
+    if(result.share){player.coins=result.coins;showShare(g,result.share);}
     if(result.coin)coins.push({x:enemy.x+21,y:enemy.y+8,area,storedArea:area,enemy:result.enemy,value:result.coin});
     if(before<g.stage.killGoal-1&&g.index===g.stage.killGoal-1){
         unlockBossDoor(g);
@@ -1846,6 +1935,7 @@ async function recordPatrol(g,enemy,area){
     hud();
 }
 async function defeat(enemy){
+    if(enemy.owner)return;
     if(!game||game.fighting||game.enemy!==enemy)return;
     if(enemy.patrol){
         game.patrols=game.patrols.filter(foe=>foe!==enemy);
@@ -1869,10 +1959,11 @@ async function defeat(enemy){
         await thisGame.patrolPending;
         if(game!==thisGame)return;
         const dropId=thisGame.index+thisGame.repeatKills;
-        const result=await api('/stage/defeat',{player:player.id,run:thisGame.run,enemy:dropId,boss:Boolean(enemy.boss),point:{...storagePoint(enemy,thisGame.scale),area:thisGame.area}});
+        const result=await api('/stage/defeat',{player:player.id,run:thisGame.run,enemy:dropId,targetKey:enemy.combatKey,contacts:enemy.contacts,boss:Boolean(enemy.boss),point:{...storagePoint(enemy,thisGame.scale),area:thisGame.area}});
         if(game!==thisGame)return;
         loot.push({x:enemy.x,y:enemy.y,area:thisGame.area,storedArea:thisGame.area,item:result.drop,enemy:dropId,run:thisGame.run,pending:false,retry:0});
-        coins.push({x:enemy.x+21,y:enemy.y+8,area:thisGame.area,storedArea:thisGame.area,enemy:dropId,value:result.coin});
+        if(result.share)showShare(thisGame,result.share);
+        if(result.coin)coins.push({x:enemy.x+21,y:enemy.y+8,area:thisGame.area,storedArea:thisGame.area,enemy:dropId,value:result.coin});
         alignDistrictDrops();
         if(!enemy.boss)thisGame.roomKills++;
         if(result.repeat)thisGame.repeatKills++;
@@ -1883,7 +1974,7 @@ async function defeat(enemy){
         selectEnemy(null);
         if(result.repeat&&!enemy.boss){
             selectEnemy(thisGame.patrols.find(foe=>foe.hp>0)??null);
-            notice('battle-status',enemy.name+' 처치 · Z키로 코인 줍기');
+            notice('battle-status',enemy.name+(result.share?' 협력 처치':' 처치 · Z키로 코인 줍기'));
             return;
         }
         if(result.cleared){
@@ -1912,7 +2003,7 @@ async function defeat(enemy){
                 return;
             }
             thisGame.spawnAt=performance.now()+Math.min(result.spawnDelay??respawnMs,respawnMs);
-            notice('battle-status',enemy.name+' 처치 · 다음 몹은 0.5초 뒤 등장 · Z키로 코인 줍기');
+            notice('battle-status',enemy.name+' 처치 · 다음 몹은 0.5초 뒤 등장'+(result.share?'':' · Z키로 코인 줍기'));
             addWeaponDrop(thisGame,result.weaponDrop,enemy,thisGame.area);
         }
     }catch(e){
@@ -1943,7 +2034,7 @@ function useAttackKey(jump=false){
 }
 function queueKick(slot){
     if(!game||!player||player.equipped||game.over||game.motion||game.fighting||busy||menuOpen())return;
-    const enemy=livingEnemies().sort((a,b)=>distance(game.hero,a)-distance(game.hero,b))[0];
+    const enemy=attackTargets().sort((a,b)=>distance(game.hero,a)-distance(game.hero,b))[0];
     if(!enemy){notice('battle-status','발차기를 사용할 대상이 없습니다.');return;}
     selectEnemy(enemy);
     game.target=null;game.path=[];game.aim=0;
@@ -2266,6 +2357,7 @@ function update(now,dt){
     }
     let dx=Number(inputs.has('d')||inputs.has('arrowright'))-Number(inputs.has('a')||inputs.has('arrowleft'));
     let dy=Number(inputs.has('s')||inputs.has('arrowdown'))-Number(inputs.has('w')||inputs.has('arrowup'));
+    if(g.enemy?.owner&&!sharedEnemies(g).includes(g.enemy))selectEnemy(null);
     if(!g.enemy&&inputs.has(' ')){
         const nearby=livingEnemies().sort((a,b)=>distance(h,a)-distance(h,b))[0];
         if(nearby)selectEnemy(nearby);
@@ -2452,7 +2544,7 @@ function draw(now){
     const g=game;
     ctx.save();ctx.scale(cameraZoom,cameraZoom);ctx.translate(-g.camera.x,-g.camera.y);
     const visible=p=>p.x>g.camera.x-90&&p.y>g.camera.y-90&&p.x<g.camera.x+cameraWidth+90&&p.y<g.camera.y+cameraHeight+100;
-    const actors=[g.hero,...livingEnemies()];
+    const actors=[g.hero,...livingEnemies(),...sharedEnemies(g).filter(visible)];
     if(g.nearby){
         for(const peer of g.nearby){
             const dx=peer.target.x-peer.x,dy=peer.target.y-peer.y;
@@ -2652,7 +2744,8 @@ function draw(now){
         }
         ctx.fillStyle='#201521cc';ctx.fillRect(-16,-6,32,3);
         ctx.fillStyle='#df6e57';ctx.fillRect(-16,-6,32*Math.max(0,foe.hp)/foe.health,3);
-        ctx.fillStyle='#ffede5';ctx.textAlign='center';ctx.font='600 4.5px system-ui';ctx.fillText(foe.boss?foe.name:(foe.patrol?'순찰 · ':'진행 · ')+foe.name,0,-9);
+        ctx.fillStyle='#ffede5';ctx.textAlign='center';ctx.font='600 4.5px system-ui';if(foe.owner){ctx.fillStyle='#70ffe2';ctx.font='bold 6px system-ui';ctx.fillText('협력 #'+foe.owner+' · '+foe.name,0,-9);}
+        else ctx.fillText(foe.boss?foe.name:(foe.patrol?'순찰 · ':'진행 · ')+foe.name,0,-9);
         ctx.restore();
     };
     for(const actor of actors){
@@ -2848,10 +2941,13 @@ function fieldAction(event,run=false){
     if(game.stepping||game.burrow)return;
     if(game.aimStep){if(!run)executeStep(point);return;}
     if(game.ignoreTapUntil>performance.now())return;
-    const foes=livingEnemies().sort((a,b)=>b.y-a.y);
+    const foes=[...sharedEnemies(game),...livingEnemies()].sort((a,b)=>b.y-a.y);
     const foe=foes.find(foe=>Math.abs(point.x-foe.x)<enemyHeight(foe)*.6&&point.y<=foe.y+7&&point.y>=foe.y-enemyHeight(foe)-7);
     if(foe){
-        if(!run)queueAttack(foe);
+        if(!run){
+            if(foe.owner)notice('battle-status','협력 전투 · 적중 횟수에 따라 코인과 경험치를 자동 분배합니다.');
+            queueAttack(foe);
+        }
         return;
     }
     if(!game.area){
@@ -3354,7 +3450,7 @@ function ambushOnExit(g,marked,now){
 }
 function attackNearest(){
     if(!game||game.fighting||game.over||game.motion||game.chain)return;
-    const nearest=livingEnemies().sort((a,b)=>distance(game.hero,a)-distance(game.hero,b))[0];
+    const nearest=game.enemy?.owner&&sharedEnemies(game).includes(game.enemy)?game.enemy:livingEnemies().sort((a,b)=>distance(game.hero,a)-distance(game.hero,b))[0];
     if(nearest)queueAttack(nearest);
 }
 $('attack').onclick=attackNearest;
