@@ -452,7 +452,7 @@ $('signup').addEventListener('submit',async event=>{
     try{
         const data=Object.fromEntries(fields);
         data.birth=Number(data.birth);
-        for(const field of ['phone','email','region','district','town'])data[field]=data[field].trim();
+        for(const field of ['phone','email'])data[field]=data[field].trim();
         const result=await api('/register',data);
         history.replaceState(null,'',result.signedIn?'./':'./?login=1');
         event.target.reset();roleFields('signup-roles','signup-detail');authMode(true);
