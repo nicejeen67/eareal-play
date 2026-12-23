@@ -2839,8 +2839,7 @@ function draw(now){
     for(const drop of loot){
         if(drop.area!==g.area||!visible(drop))continue;
         const wobble=Math.sin(now*.004+drop.x)*3;
-        const seconds=Math.max(0,Math.ceil((drop.expires-Date.now())/1000));
-        nameTag(items[drop.item].name+' · '+seconds+'초',drop.x,drop.y-(drop.enemy<0?79:41)+wobble,seconds<=5?'#ff987e':'#ffecb5',7);
+        nameTag(items[drop.item].name,drop.x,drop.y-(drop.enemy<0?79:41)+wobble,'#ffecb5',7);
         if(drop.enemy<0){
             ctx.save();
             ctx.shadowColor='#ffc453';ctx.shadowBlur=10;
