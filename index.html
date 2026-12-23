@@ -16,7 +16,7 @@ if (location.protocol === 'file:') {
 <link rel="stylesheet" href="./evolution.css">
 <link rel="stylesheet" href="./battle.css?v=chat3">
 <link rel="stylesheet" href="./ready.css?v=room1">
-<script type="module" src="./game.js?v=elite1"></script>
+<script type="module" src="./game.js?v=signup2"></script>
 <style>
 #battle .stats .mana,#battle .hud-toggle{display:none}
 @media(max-width:850px),(max-height:500px),(pointer:coarse){
@@ -82,11 +82,6 @@ if (location.protocol === 'file:') {
     <label class="signup-row">휴대전화 <input name="phone" type="tel" required maxlength="13" placeholder="010-0000-0000"></label>
     <label class="signup-row">이메일 <input name="email" type="email" required maxlength="160" placeholder="sample@example.com"></label>
    </div>
-   <fieldset><legend>주소</legend><div class="fields">
-    <label>시·도 <input name="region" required placeholder="서울특별시"></label>
-    <label>시·군·구 <input name="district" placeholder="강북구"></label>
-    <label>읍·면·행정동 <input name="town" required placeholder="미아동"></label>
-   </div><small>상세 주소 없이 행정동까지만 적습니다. 세종특별자치시는 시·군·구를 비울 수 있습니다.</small></fieldset>
    <fieldset><legend>플레이어 선택 · 1단계</legend><div class="roles" id="signup-roles"></div><div id="signup-detail" class="muted" aria-live="polite"></div><section id="signup-evolution" class="evolution-gallery" hidden></section></fieldset>
    <button class="primary" type="submit">가입하고 게임 시작</button>
  </form>
