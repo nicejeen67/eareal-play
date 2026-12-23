@@ -16,7 +16,7 @@ if (location.protocol === 'file:') {
 <link rel="stylesheet" href="./evolution.css">
 <link rel="stylesheet" href="./battle.css?v=chat3">
 <link rel="stylesheet" href="./ready.css?v=room1">
-<script type="module" src="./game.js?v=flame1"></script>
+<script type="module" src="./game.js?v=travel17"></script>
 <style>
 #battle .stats .mana,#battle .hud-toggle{display:none}
 @media(max-width:850px),(max-height:500px),(pointer:coarse){
@@ -57,6 +57,9 @@ if (location.protocol === 'file:') {
  #battle .zone.expanded button{max-width:100%;white-space:normal}
  #battle .zone.expanded .hud-toggle{font-size:12px}
 }
+</style>
+<style>
+#battle #stage-jump{pointer-events:auto;min-height:32px;width:auto;max-width:100%;padding:4px 8px;border:1px solid #b8a378;border-radius:14px;background:#1e2135;color:#ffe3aa;font:inherit}
 </style>
 </head>
 <body>
@@ -165,6 +168,7 @@ if (location.protocol === 'file:') {
   <button type="button" class="hud-toggle" id="stage-toggle" aria-expanded="false"><span id="stage-short">단계 이동 ▾</span><span id="stage-count"></span></button>
   <div class="glass"><strong id="stage-name"></strong><span id="battle-progress"></span><progress id="kill-meter" aria-label="처치 진행도" value="0" max="100"></progress></div>
   <button id="previous-stage" hidden></button> <button id="boss-entry" hidden></button> <button id="next-stage" hidden></button>
+  <select id="stage-jump" aria-label="도달한 단계로 바로 이동" hidden></select>
   <p id="stage-travel-status" class="glass" role="status" hidden></p>
  </div>
  <div class="glass radar">
