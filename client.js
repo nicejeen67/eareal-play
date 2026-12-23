@@ -1,8 +1,9 @@
 const endpoint='https://qmrllyxywogwwoenxajb.supabase.co/functions/v1/eareal-api';
+const publicKey='sb_publishable_EgVso9yyYAL1l5eP9cN-yQ_Eg3Dt0_c';
+export const fieldSocketURL=endpoint.replace('https:', 'wss:').split('/functions/')[0]+'/realtime/v1/websocket?apikey='+publicKey+'&vsn=1.0.0';
 export async function edgeFetch(path,options={}){
  const key=path.startsWith('/api/admin/')?'eareal.edge.admin':'eareal.edge.player';
  const headers=new Headers(options.headers);
- const publicKey='sb_publishable_EgVso9yyYAL1l5eP9cN-yQ_Eg3Dt0_c';
  headers.set('apikey',publicKey);
  headers.set('Authorization','Bearer '+publicKey);
  const session=sessionStorage.getItem(key);

@@ -1,4 +1,4 @@
-import {edgeFetch} from './client.js';
+import {edgeFetch,fieldSocketURL} from './client.js?v=field1';
 import {weaponSound,swordWind,impactSound,coinSound,travelSound,setMusicActive,riftSound,combatMusic,shatterSound} from './sound.js?v=glass1';
 import {drawStopPotion,throwDuration,burstDuration} from './stop-potion.js';
 import {raiseLight,drawRisingLight} from './rising-light.js';
@@ -140,6 +140,13 @@ function burrowPosition(g,now){
 const gameTime=()=>game?.readyTime??performance.now()*gameSpeed;
 const inputs=new Set();
 import {createChat} from './chat.js?v=room1';
+import {createFieldSync} from './field-sync.js?v=1';
+const fieldSync=createFieldSync(typeof fieldSocketURL==='undefined'?null:fieldSocketURL,roles,WORLD,scalePoint,(peer,stage)=>{
+    loadStageOutfit(peer.role,stage).then(art=>{peer.outfit=art;});
+    loadGaits(peer.role,stage);
+});
+window.addEventListener('pagehide',fieldSync.stop);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)fieldSync.stop();});
 const chat=createChat(api,inputs,openAlliance);
 const effects=[];
 const loot=[];
@@ -1712,21 +1719,7 @@ async function saveProgress(force=false,enterBoss=false){
             arrive(g,result.arrival,true);
         }
         if(data.alliance===g.alliance&&result.allies)g.allies=result.allies;
-        if(g.district.field&&result.nearby&&data.snapshot.area===0){
-            const prior=new Map((g.nearby??[]).map(peer=>[peer.id,peer]));
-            g.nearby=result.nearby.map(({id,role,x,y})=>{
-                const target=scalePoint({x,y},g.scale);
-                const peer=prior.get(id)??{id,role,...target};
-                if(!prior.has(id)){
-                    loadStageOutfit(role,g.stage.number).then(art=>{peer.outfit=art;});
-                    loadGaits(role,g.stage.number);
-                }
-                if(distance(peer,target)>450||!canTravel(peer,target))Object.assign(peer,target);
-                peer.target=target;
-                return peer;
-            });
-            g.nearbyAt=performance.now();
-        }
+        fieldSync.fallback(g,data.snapshot.area,result.nearby);
         return result.saved;
     }
     catch(e){if(!sessionError(e))notice('battle-status','진행 저장에 실패했습니다. 연결을 확인하세요.');}
@@ -2460,11 +2453,15 @@ function draw(now){
     ctx.save();ctx.scale(cameraZoom,cameraZoom);ctx.translate(-g.camera.x,-g.camera.y);
     const visible=p=>p.x>g.camera.x-90&&p.y>g.camera.y-90&&p.x<g.camera.x+cameraWidth+90&&p.y<g.camera.y+cameraHeight+100;
     const actors=[g.hero,...livingEnemies()];
-    if(g.district.field&&performance.now()-g.nearbyAt<6000){
+    if(g.nearby){
         for(const peer of g.nearby){
             const dx=peer.target.x-peer.x,dy=peer.target.y-peer.y;
             peer.walking=Math.hypot(dx,dy)>1;
-            if(peer.walking){recordStep(peer,dx*.08,dy*.08);peer.x+=dx*.08;peer.y+=dy*.08;}
+            if(peer.walking){
+                const t=1-Math.exp(-Math.min(100,performance.now()-(peer.frame??0))/95);
+                recordStep(peer,dx*t,dy*t);peer.x+=dx*t;peer.y+=dy*t;
+            }
+            peer.frame=performance.now();
             if(visible(peer))actors.push(peer);
         }
     }
@@ -2661,11 +2658,25 @@ function draw(now){
     for(const actor of actors){
         if(actor===g.hero)heroDraw();
         else if(actor.role){
-            ctx.save();ctx.globalAlpha=.82;
-            sprite('hero-'+actor.role,actor,heroHeight*heroScale*g.actorScale,now,'#64e3df',
-                {role:actor.role,outfit:actor.outfit,gait:actor.walking?'walk':null});
-            ctx.translate(actor.x,actor.y);
-            drawRisingLight(ctx,actor,heroHeight*heroScale*g.actorScale,true);
+            const height=heroHeight*heroScale*g.actorScale,color=peerColor(actor);
+            const lift=actor.fly?height*.35:0,attacking=actor.attackUntil>performance.now();
+            ctx.save();
+            sprite('hero-'+actor.role,actor,height,now,color,
+                {role:actor.role,outfit:actor.outfit,face:actor.face,lift,gait:actor.walking?'walk':null});
+            ctx.translate(actor.x,actor.y-lift);
+            drawRisingLight(ctx,actor,height,true);
+            if(attacking){
+                ctx.save();ctx.scale(actor.face,1);
+                const angle=(actor.attackUntil-performance.now())/350;
+                ctx.beginPath();ctx.arc(0,-height*.5,height*.72,-1.6+angle*1.7,-.25+angle*1.7);
+                ctx.lineWidth=2;ctx.strokeStyle='#ffda88';ctx.stroke();ctx.restore();
+            }
+            if(actor.hp!=null){
+                ctx.fillStyle='#101b26';ctx.fillRect(-14,-height-5,28,2);
+                ctx.fillStyle=color;ctx.fillRect(-14,-height-5,28*actor.hp/100,2);
+            }
+            nameTag((g.allies.some(a=>a.id===actor.id)?'동맹 ':'')+roles[actor.role].name+' #'+actor.id+
+                (attacking?' · 공격':''),0,-height-8,color,7);
             ctx.restore();
         }else foeDraw(actor);
     }
@@ -2731,7 +2742,26 @@ function groundMarker(point,label,color){
     nameTag(label,0,22,color);
     ctx.restore();
 }
+function peerColor(peer){
+    return game.allies.some(a=>a.id===peer.id)?'#85ff92':'#52f5ff';
+}
 function drawMinimap(){
+    drawZoneMap();
+    const ctx=$('mini-map').getContext('2d'),peers=game.nearby??[];
+    ctx.save();
+    ctx.setTransform(2,0,0,2,0,0);
+    for(const peer of peers){
+        const x=(peer.x-WORLD.left)/WORLD.width*176,y=(peer.y-WORLD.top)/WORLD.height*99;
+        ctx.strokeStyle='#102237';ctx.lineWidth=1.2;ctx.fillStyle=peerColor(peer);
+        ctx.beginPath();ctx.arc(x,y,3.5,0,Math.PI*2);ctx.fill();ctx.stroke();
+    }
+    const label=(fieldSync.connected?'실시간':'기본 연결')+' · 같은 구역 '+peers.length+'명';
+    ctx.font='bold 10px system-ui';ctx.textAlign='left';ctx.textBaseline='top';
+    ctx.fillStyle='#081724da';ctx.fillRect(1,1,ctx.measureText(label).width+8,15);
+    ctx.fillStyle=fieldSync.connected?'#79f7ff':'#ffda88';ctx.fillText(label,5,3);
+    ctx.restore();
+}
+function drawZoneMap(){
     const ctx=$('mini-map').getContext('2d');
     const x=0,y=0,w=176,h=99;
     ctx.setTransform(2,0,0,2,0,0);
@@ -2803,7 +2833,11 @@ function tick(timestamp){
     }else if(game?.readyTime&&!$('ready').hidden&&timestamp-(game.drawnAt??0)>120&&game.redraws>0){
         readyFigure();game.drawnAt=timestamp;game.redraws--;
     }
-    if(isBattle&&!document.hidden){update(now,dt);if(game){followCamera(false,now);draw(now);hud();saveProgress();}}
+    if(isBattle&&!document.hidden){
+        update(now,dt);
+        fieldSync.tick(game,player);
+        if(game){followCamera(false,now);draw(now);hud();saveProgress();}
+    }else fieldSync.stop();
     requestAnimationFrame(tick);
 }
 function fieldAction(event,run=false){
