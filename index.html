@@ -17,6 +17,47 @@ if (location.protocol === 'file:') {
 <link rel="stylesheet" href="./battle.css?v=chat3">
 <link rel="stylesheet" href="./ready.css?v=room1">
 <script type="module" src="./game.js?v=field13"></script>
+<style>
+#battle .stats .mana,#battle .hud-toggle{display:none}
+@media(max-width:850px),(max-height:500px),(pointer:coarse){
+ #battle{--top:max(4px,env(safe-area-inset-top));--left:max(4px,env(safe-area-inset-left));--right:max(4px,env(safe-area-inset-right))}
+ #battle .vitals{padding:3px;gap:4px;width:132px;max-width:none;box-sizing:border-box;border-radius:12px}
+ #battle #portrait{display:block;width:32px;height:32px;flex:none}
+ #battle .stats{font-size:10px;width:86px;line-height:1.25;min-width:0}
+ #battle .stats label,#battle .stats .defense,#battle .stats .magic,#battle #battle-experience{display:none}
+ #battle .stats>div:last-child{justify-content:end}
+ #hero-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #hp-number{white-space:nowrap}
+ #battle .stats progress{height:5px;margin:1px 0}
+ #battle .hud-toggle{display:block;font-size:12px;min-height:36px;padding:4px 7px;color:#ffe1a1;border-radius:12px}
+ #battle .radar{width:auto;padding:0;z-index:6;border-radius:12px}
+ #battle .radar:not(.expanded)>:not(.hud-toggle){display:none}
+ #battle .radar.expanded{width:min(210px,65vw,75vh);padding:3px;background:#151626ed}
+ #battle .radar .hud-toggle{margin-left:auto}
+ #battle .radar.expanded #mini-map{display:block}
+ #battle .zone{top:var(--top);left:calc(var(--left) + 136px);right:calc(var(--right) + 54px);width:auto;max-width:none;transform:none;font-size:11px;z-index:4}
+ #battle .zone>.glass:first-child{display:none}
+ #battle .zone .hud-toggle{margin:auto;width:min(100%,255px);background:#141524de;line-height:15px;overflow:hidden}
+ #stage-short,#stage-count{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #stage-count{color:#b8f1e3;font-size:10px}
+ #battle .zone:not(.expanded)>:not(.hud-toggle){display:none}
+ #battle .zone.expanded>.glass:first-child{display:block}
+ #battle .zone.expanded{padding:0 4px 4px;background:#131527ed;border-radius:13px;pointer-events:auto;max-height:60vh;overflow:auto;overflow-wrap:anywhere}
+ #battle .zone.expanded>.glass{margin:3px auto;padding:4px;max-width:100%;box-sizing:border-box}
+ #battle .zone.expanded #battle-progress{display:none}
+ #battle .zone.expanded button{font-size:11px;padding:4px 6px}
+ #battle #battle-status{pointer-events:none}
+ #battle #battle-status.hud-expired{display:none}
+}
+@media(max-width:665px) and (min-height:501px){
+ #battle .utilities{top:calc(var(--top) + 65px)}
+ #battle .zone.expanded{z-index:7}
+ #battle .zone.expanded>.glass{font-size:11px}
+ #battle .zone.expanded #stage-name{white-space:normal}
+ #battle .zone.expanded button{max-width:100%;white-space:normal}
+ #battle .zone.expanded .hud-toggle{font-size:12px}
+}
+</style>
 </head>
 <body>
 <main>
@@ -126,11 +167,13 @@ if (location.protocol === 'file:') {
   <span id="guard-count"></span>
  </div>
  <div class="zone">
+  <button type="button" class="hud-toggle" id="stage-toggle" aria-expanded="false"><span id="stage-short">단계 이동 ▾</span><span id="stage-count"></span></button>
   <div class="glass"><strong id="stage-name"></strong><span id="battle-progress"></span><progress id="kill-meter" aria-label="처치 진행도" value="0" max="100"></progress></div>
   <button id="previous-stage" hidden></button> <button id="boss-entry" hidden></button> <button id="next-stage" hidden></button>
   <p id="stage-travel-status" class="glass" role="status" hidden></p>
  </div>
  <div class="glass radar">
+  <button type="button" class="hud-toggle" id="map-toggle" aria-expanded="false" aria-controls="mini-map">지도</button>
   <canvas id="mini-map" width="352" height="268" aria-label="구역 미니맵"></canvas>
   <button id="travel-map" title="전장 지도 (M)">지도</button>
   <button id="find-enemy"></button>
@@ -291,4 +334,44 @@ if (location.protocol === 'file:') {
  <div id="armory-rows"></div>
 </dialog>
 </main>
+<script>
+(()=>{
+ const byId=id=>document.getElementById(id);
+ const zone=document.querySelector('#battle .zone'), radar=document.querySelector('#battle .radar');
+ const map=byId('map-toggle'), stage=byId('stage-toggle');
+ let timer,expiry;
+ function showMap(open){
+   radar.classList.toggle('expanded',open);
+   map.setAttribute('aria-expanded',String(open));
+   map.textContent=open?'접기 ×':'지도';
+ }
+ function showStage(open,brief=false){
+   clearTimeout(timer);
+   zone.classList.toggle('expanded',open);
+   stage.setAttribute('aria-expanded',String(open));
+   byId('stage-short').textContent=(byId('stage-name').textContent.split(' · ')[0]||'단계')+(open?' 접기 ▴':' 이동 ▾');
+   if(brief)timer=setTimeout(()=>showStage(false),4500);
+ }
+ map.onclick=()=>{showStage(false);showMap(!radar.classList.contains('expanded'))};
+ stage.onclick=()=>{showMap(false);showStage(!zone.classList.contains('expanded'))};
+ byId('field').addEventListener('pointerdown',()=>{
+   if(zone.classList.contains('expanded'))showStage(false);
+   if(radar.classList.contains('expanded'))showMap(false);
+ });
+ function watch(id,fn){
+   const el=byId(id);
+   new MutationObserver(()=>fn(el)).observe(el,{childList:true,characterData:true,subtree:true});
+ }
+ watch('stage-name',()=>showStage(false));
+ watch('battle-progress',el=>byId('stage-count').textContent=el.textContent);
+ for(const id of ['stage-travel-status','boss-clear','boss-place'])watch(id,el=>{
+   if(el.textContent&&!radar.classList.contains('expanded'))showStage(true,true);
+ });
+ watch('battle-status',el=>{
+   clearTimeout(expiry);
+   el.classList.remove('hud-expired');
+   if(el.textContent)expiry=setTimeout(()=>el.classList.add('hud-expired'),4500);
+ });
+})();
+</script>
 </body></html>
