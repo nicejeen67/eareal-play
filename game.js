@@ -1403,7 +1403,7 @@ async function start(restart=false,prepare=false,transition=!restart&&!prepare,t
               run:response.run,testBoss,stage,formStage,outfit,area,scale,actorScale:expandedMap?2.1:1,reachScale:expandedMap?1.35:1,
               bossStarted:!!state?.bossStarted,bossHits:state?.bossHits??0,
               portal:stage.portal?{...stage.portal,...scalePoint(stage.portal,scale)}:null,
-              district,twinUntil:0,entryGate:null,index:response.progress,repeatKills:response.repeatKills??0,roomKills:freshVisit?0:state?.roomKills??0,spawnHistory:new Map(),hero,enemy:null,campaignEnemy:null,patrols:[],patrolAt:0,
+              district,twinUntil:0,entryGate:null,index:response.progress,repeatKills:response.repeatKills??0,fieldKills:response.fieldKills??(response.progress+(response.repeatKills??0)),roomKills:freshVisit?0:state?.roomKills??0,spawnHistory:new Map(),hero,enemy:null,campaignEnemy:null,patrols:[],patrolAt:0,
               elites:[],elitePending:0,eliteKills:player.relics?.eliteKills?.[stage.number]??0,
               patrolKills:response.patrolKills??0,patrolPending:Promise.resolve(),
               hp:stats.hp*(cleared&&state?.hp===0?100:(state?.hp??100))/100,target:null,path:[],pursuit:[],pursuitAt:0,
@@ -1742,7 +1742,7 @@ function spawnEnemy(saved=null,enterRoom=false){
     const unlocked=g.index>=g.stage.killGoal-1;
     const bossFight=unlocked&&(enterRoom||(inside&&!g.clear));
     // Room lineups start at zero. Only the campaign counter controls the door.
-    const next=bossFight?stageEnemies.at(-1):stageEnemies[g.roomKills%(stageEnemies.length-1)];
+    const next=bossFight?stageEnemies.at(-1):stageEnemies[g.fieldKills%(stageEnemies.length-1)];
     if(bossFight){
         g.spawnAt=0;g.roomKills=0;
         g.bossUnlocked=false;g.entryGate=null;
@@ -1812,6 +1812,10 @@ function settleElite(g,enemy){
         const result=await api('/stage/elite',{player:player.id,run:g.run,count:g.eliteKills+1,
             targetKey:enemy.combatKey,contacts:enemy.contacts??0,point});
         if(game!==g)return;
+        const before=g.index;
+        g.index=result.progress??before;
+        if(before<g.stage.killGoal-1&&g.index===g.stage.killGoal-1)unlockBossDoor(g);
+        addWeaponDrop(g,result.milestone,enemy,area);
         g.eliteKills=result.eliteKills;
         g.elites=g.elites.filter(f=>f!==enemy);
         player.coins=result.player.coins;
@@ -2166,6 +2170,7 @@ function setDestination(point,mode){
     const path=routeTo(game.hero,destination);
     if(!path.length){notice('battle-status','연결된 길을 찾을 수 없습니다.');return false;}
     if(point.bossDoor||point.mapOnly)game.entryGate=null;
+    game.spaceUntil=0;inputs.delete(' ');
     game.target={...destination,mode,room:point.mapOnly?point.to:null};game.path=path;
     game.aim=0;game.chain=null;
     return true;
@@ -2228,8 +2233,23 @@ function addWeaponDrop(g,bonus,enemy,area){
     addLoot({...bonus,x:enemy.x,y:enemy.y,area,storedArea:area,run:g.run,pending:false,retry:0});
     notice('battle-status',items[bonus.item].name+' 드롭 · 무기 위로 이동하면 무기고에 보관됩니다.');
 }
+const flightAtlas=new Image();
+flightAtlas.src=new URL('./assets/serael-flight.webp',import.meta.url).href;
+function drawSeraelFlight(ctx,actor,height,now,face,stage,attack){
+    const beat=Math.sin(now/155),size=height*1.28;
+    const row=stage>=10?3:stage>=8?2:stage>=6?1:0;
+    const col=attack==null?(beat>0?0:1):(attack<.4?2:3);
+    const y=actor.y-height*(1.1+.05*beat);
+    ctx.save();
+    ctx.translate(actor.x,y);
+    ctx.scale(face<0?-1:1,1);
+    ctx.rotate(attack==null?.045*beat:.12);
+    ctx.drawImage(flightAtlas,224*col,224*row,224,224,-size/2,-size/2,size,size);
+    ctx.restore();
+    return {x:actor.x+face*height*.36,y:y-height*.12};
+}
 function killCount(g){
-    return g.index+(g.index<g.stage.killGoal-1?(g.patrolKills%2)*(g.stage.patrolCredit??0):0);
+    return g.index;
 }
 async function recordPatrol(g,enemy,area){
     if(game!==g)return;
@@ -2245,7 +2265,7 @@ async function recordPatrol(g,enemy,area){
     if(before<g.stage.killGoal-1&&g.index===g.stage.killGoal-1){
         unlockBossDoor(g);
     }else{
-        notice('battle-status',enemy.name+' 순찰 몹 처치'+(killCount(g)>before?' · 0.5마리 인정':'')+(result.coin?' · 300코인':''));
+        notice('battle-status',enemy.name+' 순찰 몹 처치'+(killCount(g)>before&&g.stage.patrolCredit===1?' · 1마리 인정':'')+(result.coin?' · 300코인':''));
     }
     addWeaponDrop(g,result.weaponDrop,enemy,area);
     hud();
@@ -2258,7 +2278,7 @@ async function defeat(enemy){
         game.patrols=game.patrols.filter(foe=>foe!==enemy);
         selectEnemy(null);
         if(enemy.guard){notice('battle-status',enemy.name+' 처치');return;}
-        if(game.stage.patrolCredit){
+        if(game.stage.patrolCredit&&!game.clear){
             // Area attacks can defeat several patrols and the main enemy in one frame.
             const g=game,area=g.area;
             g.patrolPending=g.patrolPending.then(()=>recordPatrol(g,enemy,area)).catch(e=>{
@@ -2283,9 +2303,9 @@ async function defeat(enemy){
         if(result.share)showShare(thisGame,result.share);
         if(result.coin)coins.push({x:enemy.x+21,y:enemy.y+8,area:thisGame.area,storedArea:thisGame.area,enemy:dropId,value:result.coin});
         alignDistrictDrops();
-        if(!enemy.boss)thisGame.roomKills++;
+        if(!enemy.boss){thisGame.roomKills++;thisGame.fieldKills++;}
         if(result.repeat)thisGame.repeatKills++;
-        else thisGame.index++;
+        else thisGame.index=result.progress??(thisGame.index+1);
         thisGame.aim=0;thisGame.chain=null;
         setPlayer(result.player);
         thisGame.campaignEnemy=null;
@@ -2368,6 +2388,8 @@ function queueAttack(enemy){
     game.joinTarget=null;
     if(game.motion&&game.enemy!==enemy)return;
     game.pickedEnemy=enemy;
+    game.spaceUntil=0;inputs.delete(' ');
+    if(game.chain)game.chain.stationary=false;
     selectEnemy(enemy);
     game.target=null;
     game.path=[];
@@ -2757,17 +2779,14 @@ function update(now,dt){
     let dx=Number(inputs.has('d')||inputs.has('arrowright'))-Number(inputs.has('a')||inputs.has('arrowleft'));
     let dy=Number(inputs.has('s')||inputs.has('arrowdown'))-Number(inputs.has('w')||inputs.has('arrowup'));
     if(g.enemy?.owner&&!sharedEnemies(g).includes(g.enemy))selectEnemy(null);
-    if(!g.enemy&&inputs.has(' ')){
-        const nearby=attackTargets().sort((a,b)=>distance(h,a)-distance(h,b))[0];
-        if(nearby)selectEnemy(nearby);
-    }
+    if(!dx&&!dy&&!g.motion&&(inputs.has(' ')||g.spaceUntil>=now))spaceAttack(g,now);
     const speed=180*(now<g.speedUntil ? 1+g.speedBoost : 1)*(now<g.slowUntil ? .68 : 1);
     const canMove=!g.aimStep&&(!g.motion||g.motion.bow);
     if(canMove&&(dx||dy)){
         const length=Math.hypot(dx,dy);
         if(dx)g.face=dx<0?-1:1;
         walk(h,dx*speed*dt/length,dy*speed*dt/length);g.target=null;g.path=[];g.aim=0;g.chain=null;
-    }else if(!g.motion&&(g.aim||g.chain||inputs.has(' '))&&canAttack()){
+    }else if(!g.motion&&(g.aim||g.chain)&&canAttack()){
         if(player.equipped){
             if(distance(h,g.enemy)>weaponReach(player.equipped)||!canTravel(h,g.enemy))
                 followRoute(now,dt,speed,g.enemy);
@@ -2777,9 +2796,11 @@ function update(now,dt){
                 g.chain={pair:randomAttackPair(),step:0,enemy:g.enemy};
                 g.aim=Math.max(0,g.aim-1);
             }
-            if(distance(h,g.enemy)>(COMBO[g.chain.pair[g.chain.step]].range-9)*g.reachScale||!canTravel(h,g.enemy))
-                followRoute(now,dt,speed,g.enemy);
-            else attack(now);
+            const range=COMBO[g.chain.pair[g.chain.step]].range;
+            if(distance(h,g.enemy)>(range-(g.chain.stationary?0:9))*g.reachScale||!canTravel(h,g.enemy)){
+                if(g.chain.stationary)g.chain=null;
+                else followRoute(now,dt,speed,g.enemy);
+            }else attack(now);
         }
     }else if(canMove&&g.target){
         const point=g.path[0];
@@ -3105,7 +3126,10 @@ function draw(now){
         if(!motion||motion.special)visual.held=player.equipped;
         if(!motion&&!g.flying&&g.hero.walking&&!menuOpen())visual.gait=['run','boss'].includes(g.target?.mode)||(now<g.speedUntil&&g.speedBoost===1)?'run':'walk';
         if(motion?.closeMoon)drawFlight(ctx,motion,now,enemyHeight(motion.enemy),false);
-        sprite(key,g.hero,height,now,'#fbd899',visual);
+        if(g.flying&&player.role==='rapid'&&flightAtlas.naturalWidth){
+            const phase=motion?(now-motion.start)/(motion.move?.length||450):null;
+            visual.head=drawSeraelFlight(ctx,g.hero,height,now,visual.face,g.formStage,phase);
+        }else sprite(key,g.hero,height,now,'#fbd899',visual);
         if(visual.head){
             ctx.save();ctx.translate(visual.head.x,visual.head.y+height);
             drawRisingLight(ctx,g.hero,height,true);ctx.restore();
@@ -3199,7 +3223,9 @@ function draw(now){
                     if(m.closeMoon)drawFlight(ctx,m,now,height,false);
                 }
             }
-            sprite('hero-'+actor.role,actor,height,now,color,visual);
+            if(actor.fly&&actor.role==='rapid'&&flightAtlas.naturalWidth){
+                visual.head=drawSeraelFlight(ctx,actor,height,now,visual.face,actor.form,attacking?1:null);
+            }else sprite('hero-'+actor.role,actor,height,now,color,visual);
             if(actor.swing&&m.spin){
                 if(m.orbit)drawMoonOrbit(ctx,actor,m,now,spinTurns,true);
                 else drawSpinArc(ctx,actor,visual.rig,(now-m.start)/m.move.length,true);
@@ -3481,7 +3507,7 @@ function openTravelMap(){
     notice('boss-room','대장방 · '+areaName(b.area)+'  /  '+b.name);
     notice('boss-hint',g.bossUnlocked?bossLocation(g):direct?'테스터는 진행 몹을 처치하지 않고 입장할 수 있습니다.':
         g.clear&&!g.campaignEnemy?.boss?'대장 몹을 처치했습니다.':inRoom?'현재 대장방입니다. 남은 타격 '+(g.campaignEnemy?.hp??b.hits)+'회':
-        '남은 수 '+Math.max(0,g.stage.killGoal-1-killCount(g))+'마리 · '+(g.stage.field?'D4 중앙':areaName(0))+' 동쪽 입구 개방 · '+(g.stage.patrolCredit?'진행 몹 1마리, 순찰 몹 0.5마리 인정':'순찰 몹 제외'));
+        '남은 수 '+Math.max(0,g.stage.killGoal-1-killCount(g))+'마리 · '+(g.stage.field?'D4 중앙':areaName(0))+' 동쪽 입구 개방 · '+(g.stage.patrolCredit===1?'순찰 1 · 일반 1~5 · 정예 곰 10마리 인정':g.stage.patrolCredit?'순찰 몹 0.5마리 인정':'순찰 몹 제외'));
     const route=$('boss-route');
     route.hidden=!direct&&!g.bossUnlocked&&(g.clear||!g.campaignEnemy);
     route.textContent=g.bossUnlocked?(g.bossStarted?'대장방 복귀':'대장방 길찾기'):direct?'대장방 입장':inRoom?'대장 몹 위치':'진행 몹 위치';
@@ -3572,6 +3598,7 @@ field.addEventListener('pointerdown',event=>{
 field.addEventListener('dblclick',event=>fieldAction(event,true));
 const keys=new Set(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright',' ','e','q','r','f','h','i','z','b','m']);
 function battleKey(event){
+    if(event.code==='Space')return ' ';
     if(event.code==='KeyF')return 'f';
     return (player?.role==='control'||player?.role==='rapid'||player?.role==='support')&&event.code==='KeyR'?'r':event.key.toLowerCase();
 }
@@ -3615,9 +3642,19 @@ addEventListener('keydown',event=>{
         return;
     }
     if(!keys.has(key))return;
-    event.preventDefault();inputs.add(key);
+    event.preventDefault();
+    if(key===' '){
+        if(!event.repeat){
+            inputs.add(key);
+            game.spaceUntil=gameTime()+650*gameSpeed;
+            game.target=null;game.path=[];game.pursuit=[];game.joinTarget=null;game.aim=0;
+            if(!game.motion)game.chain=null;
+            else if(game.chain)game.chain.stationary=true;
+        }
+        return;
+    }
+    inputs.add(key);
     if(event.repeat)return;
-    if(key===' ')attackNearest();
     if(key==='q')cast('spell');
     if(key==='r')cast('special',event.shiftKey);
     if(key==='f'){
@@ -3634,7 +3671,7 @@ addEventListener('keydown',event=>{
     if(key==='m')openTravelMap();
 });
 addEventListener('keyup',event=>inputs.delete(battleKey(event)));
-addEventListener('blur',()=>{inputs.clear();if(game)game.pendingBurrow=null;});
+addEventListener('blur',()=>{inputs.clear();if(game){game.spaceUntil=0;game.pendingBurrow=null;}});
 $('spell').onclick=()=>cast('spell');
 $('special').onclick=event=>cast('special',event.shiftKey);
 $('moon-orbit').onclick=startSpin;
@@ -3918,6 +3955,31 @@ function ambushOnExit(g,marked,now){
         }
     }else queueAttack(target);
     notice('battle-status','지하 기습 · '+target.name+' 자동 공격');
+}
+// Space never starts a route. Re-evaluate reach each swing, including after a kill.
+function spaceAttack(g,now){
+    if(busy||g.fighting||g.motion||g.over||g.aimStep||g.chain)return;
+    if(player.equipped&&now<g.skillAt)return;
+    const h=g.hero,weapon=player.equipped;
+    const reach=weapon?weaponReach(weapon):Math.max(...COMBO.map(move=>move.range))*g.reachScale;
+    const candidates=attackTargets().filter(f=>f.hp>0&&distance(h,f)<=reach&&canTravel(h,f));
+    const enemy=candidates.includes(g.pickedEnemy)?g.pickedEnemy:
+        candidates.sort((a,b)=>distance(h,a)-distance(h,b))[0];
+    const pressed=g.spaceUntil>=now;
+    g.spaceUntil=0;
+    if(!enemy){
+        if(pressed)notice('battle-status','사거리 안에 공격할 몹이 없습니다. 몹을 클릭하면 접근합니다.');
+        return;
+    }
+    selectEnemy(enemy);
+    g.target=null;g.path=[];g.aim=0;
+    if(weapon){weaponAttack(now);return;}
+    const gap=distance(h,enemy);
+    const moves=COMBO.map((_,i)=>i).filter(i=>COMBO[i].range*g.reachScale>=gap);
+    const first=moves.splice(Math.floor(Math.random()*moves.length),1)[0];
+    const pair=moves.length?[first,moves[Math.floor(Math.random()*moves.length)]]:[first];
+    g.chain={pair,step:0,enemy,stationary:true};
+    attack(now);
 }
 function attackNearest(){
     if(!game||game.fighting||game.over||game.motion||game.chain)return;
