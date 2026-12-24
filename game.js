@@ -4,7 +4,7 @@ import {weaponSound,swordWind,impactSound,coinSound,travelSound,setMusicActive,r
 import {drawStopPotion,throwDuration,burstDuration} from './stop-potion.js';
 import {raiseLight,drawRisingLight} from './rising-light.js';
 import {weaponTexture,weaponIcon} from './weapon-art.js';
-import {chamber,guardian,loadGuardian,guardianTravel,enemyImpact} from './guardians.js?v=stop1';
+import {chamber,guardian,loadGuardian,guardianTravel,enemyImpact,castLength,startGuardianCast,inGuardianCast} from './guardians.js?v=paths1';
 import {showRift} from './rift.js?v=rift2';
 import {drawMoonOrbit,spinFlight,spinVisual,drawSpinArc,weaponRow,spinArrow,volleySize,
     flightSeconds,aimFlyingBow,flyingIdle,kickPose,drawHeld,weaponMotion,poseOffset,attackView,
@@ -1991,11 +1991,12 @@ function peerMonster(g,t,f){
     if(swing&&Number.isSafeInteger(swing.at)&&Number.isFinite(swing.dx)&&Number.isFinite(swing.dy)&&
         Math.hypot(swing.dx,swing.dy)<=1.01&&swing.at!==f.lastSwing){
         f.lastSwing=swing.at;
-        f.motion={paw:swing.paw===-1?-1:1,start:gameTime(),length:f.boss?475:750,dx:swing.dx,dy:swing.dy,hit:false};
+        const cast=f.boss&&f.form<10&&swing.paw===-1;
+        f.motion={cast,paw:swing.paw===-1?-1:1,start:gameTime(),length:cast?castLength:f.boss?475:750,dx:swing.dx,dy:swing.dy,hit:false};
     }else if(!swing)f.motion=null;
     const pos=scalePoint(t,g.scale);
     f.walking=Number.isFinite(f.x)&&distance(f,pos)>.3;
-    if(f.elite&&f.walking)recordStep(f,pos.x-f.x,pos.y-f.y);
+    if((f.elite||f.boss)&&f.walking)recordStep(f,pos.x-f.x,pos.y-f.y);
     Object.assign(f,pos);
     return f;
 }
@@ -2741,7 +2742,9 @@ function updateEnemy(foe,hero,now,dt){
             swing.hit=true;
             const facing=(hero.x-foe.x)*swing.dx+(hero.y-foe.y)*swing.dy;
             const dodging=!other&&game.motion?.triple&&game.stage.number>=2;
-            if(!dodging&&gap<=foe.range+8*enemyRangeScale&&(gap<20*enemyRangeScale||facing>=0)){
+            const connects=swing.cast?inGuardianCast(foe,hero)&&canTravel(foe,hero):
+                gap<=foe.range+8*enemyRangeScale&&(gap<20*enemyRangeScale||facing>=0);
+            if(!dodging&&connects){
                 if(other){
                     foe.counter={id:Date.now(),turn:foe.turn};
                     game.requestTargets=true;
@@ -2753,6 +2756,8 @@ function updateEnemy(foe,hero,now,dt){
         return;
     }
     if(Math.abs(hero.x-foe.x)>1)foe.face=hero.x<foe.x?-1:1;
+    if(foe.boss&&!other&&!airborne&&foe.form<10&&now>=foe.attackAt&&canTravel(foe,hero)&&
+        startGuardianCast(foe,hero,now,gap,targetId))return;
     const clear=canTravel(foe,hero);
     if(!clear||gap>foe.range-8*enemyRangeScale){
         let target=hero;
@@ -3268,11 +3273,11 @@ function draw(now){
         const part=pose?clamp(((stopped?foe.stopUntil:now)-pose.start)/pose.length,0,1):0;
         const strike=pose&&part>=.39&&part<=.83;
         const height=enemyHeight(foe);
-        const lunge=!pose?0:foe.boss?guardianTravel(foe.form,part,height):Math.max(0,1-Math.abs(part-.59)/.46)*15;
+        const lunge=!pose||pose.cast?0:foe.boss?guardianTravel(foe.form,part,height):Math.max(0,1-Math.abs(part-.59)/.46)*15;
         const heading=pose&&Math.abs(pose.dx)>.05?(pose.dx<0?-1:1):foe.face;
         const visual={face:heading*(strike?1:-1),
                       x:pose?pose.dx*lunge:0,y:pose?pose.dy*lunge:0};
-        if(pose&&!pose.hit){
+        if(pose&&!pose.hit&&!pose.cast){
             ctx.save();ctx.strokeStyle='#ff8a75d9';ctx.lineWidth=2;
             ctx.beginPath();ctx.ellipse(foe.x+pose.dx*foe.range*.65,foe.y+pose.dy*foe.range*.65,42*enemyRangeScale,18*enemyRangeScale,0,0,Math.PI*2);
             ctx.stroke();ctx.restore();

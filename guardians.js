@@ -57,7 +57,7 @@ export function chamber(stage){
 }
 
 // Decode only the current stage's monster. Keep the vector version for failed loads.
-let currentForm,portrait,attack;
+let currentForm,portrait,attack,walkSheet;
 export const enemyImpact=.56;
 const poseTimes=[0,.11,.27,.46,enemyImpact,.79];
 const fireTimes=[0,.11,.27,.46,enemyImpact,.83];
@@ -78,10 +78,46 @@ export function loadGuardian(form){
     portrait=new Image();
     portrait.decoding='async';
     portrait.src='./assets/guardians/beast-'+form+'.png';
+    walkSheet=new Image();
+    walkSheet.decoding='async';
+    walkSheet.src=new URL('./assets/guardians/walk-'+Math.ceil(form/2)+'.webp',import.meta.url).href;
     attack=new Image();
     attack.decoding='async';
     attack.src='./assets/guardians/attack-'+form+'.webp';
     return portrait;
+}
+
+// Each pair of guardians shares a four-row atlas: two alternating steps per form.
+// Columns: front, near diagonal, profile, far diagonal, back.
+const columns=[
+    [0,286,550,855,1135,1402],[0,282,554,850,1136,1402],
+    [0,270,544,842,1131,1402],[0,275,536,853,1121,1402],
+    [0,266,543,870,1155,1402],[0,266,541,867,1155,1402],
+    [0,274,545,874,1152,1402],[0,273,539,870,1148,1402],
+    [0,273,544,888,1164,1402],[0,277,545,877,1155,1402]
+];
+const rows=[0,280,552,828,1122];
+const feet=[
+    [269,263,255,258,258,534,541,531,531,537],
+    [809,803,789,779,787,1076,1071,1067,1056,1069],
+    [258,255,234,243,250,531,533,519,518,525],
+    [812,803,783,792,811,1088,1075,1070,1075,1098],
+    [269,265,248,264,259,533,533,520,531,530],
+    [811,808,783,801,801,1083,1086,1051,1075,1078],
+    [259,259,230,243,252,537,535,506,518,523],
+    [814,822,783,805,808,1098,1102,1070,1089,1089],
+    [271,266,259,263,271,545,543,536,538,547],
+    [805,801,792,799,808,1076,1066,1064,1075,1078]
+];
+function drawStride(c,foe,h){
+    const n=foe.form-1,d=foe.heading,col=Math.abs(d);
+    const step=Math.floor((foe.stride??0)/(h*.19))%2;
+    const row=(n%2)*2+step,x=columns[n][col],y=rows[row];
+    const w=columns[n][col+1]-x,sh=rows[row+1]-y;
+    const left=col===1?n!==0&&n!==2:col===2?[1,3,6,7,8].includes(n):false;
+    if(col!==0&&col!==4&&left!==(d<0))c.scale(-1,1);
+    const unit=h/250;
+    c.drawImage(walkSheet,x,y,w,sh,-w*unit/2,(y-feet[n][step*5+col])*unit,w*unit,sh*unit);
 }
 
 export function guardian(c,foe,h,now,visual,part,hero,effectTime=now){
@@ -108,7 +144,8 @@ export function guardian(c,foe,h,now,visual,part,hero,effectTime=now){
     // Fade the creature when it stands in front of the hero at melee range.
     if(hero&&hero.y<foe.y&&foe.y-hero.y<h&&Math.abs(hero.x-x)<width*.43)c.globalAlpha=.66;
     c.save();
-    c.scale(foe.face>0?-1:1,1);
+    const directional=!foe.motion&&Number.isInteger(foe.heading)&&walkSheet.naturalWidth;
+    if(!directional)c.scale(foe.face>0?-1:1,1);
     c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
     if(effectTime<foe.flashUntil)c.filter='brightness(1.65) saturate(.72)';
     if(animated){
@@ -120,7 +157,8 @@ export function guardian(c,foe,h,now,visual,part,hero,effectTime=now){
             c.filter='none';
             dragonFire(c,foe,visual,h,frame,part);
         }
-    }else c.drawImage(sprite,-width/2,-h,width,h);
+    }else if(directional)drawStride(c,foe,h);
+    else c.drawImage(sprite,-width/2,-h,width,h);
     c.restore();
     // Orbiting embers brighten during the attack wind-up.
     for(let i=0;i<8;i++){
@@ -129,7 +167,7 @@ export function guardian(c,foe,h,now,visual,part,hero,effectTime=now){
         c.save();c.globalAlpha*=Math.sin(t*Math.PI)*(.46+.5*pulse);
         glow(px,py,5+pulse*3,ink);oval(px,py,1,1.6,'#fff3dc');c.restore();
     }
-    if(!breath&&foe.motion&&part>.42&&part<.84){
+    if(!breath&&foe.motion&&!foe.motion.cast&&part>.42&&part<.84){
         const progress=(part-.42)/.42;
         c.translate(0,-h*.34);c.rotate(Math.atan2(foe.motion.dy,foe.motion.dx));
         c.globalAlpha*=Math.sin(progress*Math.PI);
@@ -141,6 +179,7 @@ export function guardian(c,foe,h,now,visual,part,hero,effectTime=now){
         }
     }
     c.restore();
+    if(foe.motion?.cast)drawCast(c,foe,h,part);
 }
 
 function fallbackGuardian(c,foe,h,now,visual,part,effectTime=now){
@@ -270,5 +309,102 @@ function fallbackGuardian(c,foe,h,now,visual,part,effectTime=now){
         }else{mirror(()=>eye(9,-58));path('M-9 -51L0 -39 9 -51Z',gold,dark);}
     }
     if(effectTime<foe.flashUntil)glow(0,-48,42,'#ffffff');
+    c.restore();
+}
+
+// A cast replaces a normal swing. Its aim is locked until the impact frame.
+export const castLength=1120;
+const castRange=340,castRadius=23;
+export function startGuardianCast(foe,hero,now,gap,targetId){
+    if(!foe.boss||foe.form<1||foe.form>9||now<foe.attackAt||now<(foe.nextCast??0)||gap>castRange)return false;
+    const dx=gap?(hero.x-foe.x)/gap:foe.face,dy=gap?(hero.y-foe.y)/gap:0;
+    // Boss melee never uses the alternate paw, so this also identifies casts on peers.
+    foe.motion={start:now,length:castLength,targetId,dx,dy,cast:true,paw:-1,hit:false};
+    foe.nextCast=now+4200;
+    foe.attackAt=now+castLength+550;
+    return true;
+}
+export function inGuardianCast(foe,hero){
+    const {dx,dy}=foe.motion,x=hero.x-foe.x,y=hero.y-foe.y;
+    const along=x*dx+y*dy;
+    return along>=0&&along<=castRange&&Math.abs(x*dy-y*dx)<=castRadius;
+}
+const colors=['#b2ff59','#43dfff','#ffb329','#52ffc1','#99e5ff','#ff601e','#bb6dff','#ff3856','#a99dff'];
+function drawCast(c,foe,h,t){
+    const {dx,dy}=foe.motion,n=foe.form,color=colors[n-1];
+    const {glow,oval}=tools(c),r=castRadius,L=castRange;
+    c.save();
+    c.translate(foe.x,foe.y);
+    c.rotate(Math.atan2(dy,dx));
+    c.globalAlpha*=Math.min(1,(1-t)*4);
+    c.lineCap='round';c.lineJoin='round';
+    if(t<enemyImpact){
+        c.fillStyle=color+'23';c.fillRect(0,-r,L,2*r);
+        c.strokeStyle=color+'b0';c.lineWidth=1.5;c.setLineDash([9,6]);
+        c.lineDashOffset=-t*60;
+        c.strokeRect(0,-r,L,2*r);c.setLineDash([]);
+    }
+    // Keep collision on the floor and lift the visible energy to torso height.
+    c.translate(-dy*h*.27,-dx*h*.27);
+    glow(0,0,16+Math.min(1,t*2)*24,color);
+    if(t<.4){
+        for(let i=0;i<9;i++){
+            const a=i*tau/9+t*6,d=42*(1-t/.4)+4;
+            oval(Math.cos(a)*d,Math.sin(a)*d,2,2,'#fff7df');
+        }
+        c.restore();return;
+    }
+    const front=L*Math.min(1,(t-.4)/(enemyImpact-.4));
+    c.globalCompositeOperation='lighter';
+    c.shadowColor=color;c.shadowBlur=9;
+    const line=(points,w,ink)=>{
+        c.strokeStyle=ink;c.lineWidth=w;c.beginPath();
+        points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.stroke();
+    };
+    const ray=[[0,0],[front,0]];
+    line(ray,12,color+'38');
+    if(n===3||n===9){
+        line(ray,10,color);line(ray,3,'#fffce6');
+        for(let i=0;i<9;i++){
+            const x=front*(i+.5)/9,y=Math.sin(t*21+i)*15;
+            if(n===3)oval(x,0,4,17,null,'#fff1a1',1.5);
+            else{
+                line([[x-6,y],[x+6,y]],2,'#f4eaff');
+                line([[x,y-9],[x,y+9]],2,'#ffffff');
+            }
+        }
+    }else if(n===7){
+        for(let j=0;j<3;j++){
+            const bolts=Array.from({length:23},(_,i)=>[i*front/22,i&&i<22?Math.sin(i*17+j*12+Math.floor(t*40))*17:0]);
+            line(bolts,5,color+'9f');line(bolts,1.7,'#fffaff');
+        }
+    }else{
+        for(let i=0;i<20;i++){
+            const u=(i/20+t*1.9)%1,x=front*u,y=Math.sin(i*13+t*12)*15;
+            if(n===1){
+                glow(x,y,13,color);oval(x,y,3+i%4,3+i%4,'#c7ff61bd','#ecffcf');
+            }else if(n===2||n===8){
+                if(i%3)continue;
+                c.beginPath();c.moveTo(x-14,-r);
+                if(n===2)c.quadraticCurveTo(x+16,0,x-14,r);
+                else c.lineTo(x+8,0),c.lineTo(x-14,r);
+                c.strokeStyle=color;c.lineWidth=5;c.stroke();
+                c.strokeStyle='#fff4eb';c.lineWidth=1.4;c.stroke();
+            }else if(n===6){
+                const size=6+u*10;
+                glow(x,y*.76,size*1.7,color);
+                oval(x,y*.76,size*1.5,size*.52,i%3?'#ff561695':'#ffcc50ca');
+            }else{
+                const d=n===4?19:13;
+                c.save();c.translate(x,y);c.rotate(Math.sin(i)*.32);
+                c.beginPath();c.moveTo(d,0);
+                if(n===4){
+                    c.quadraticCurveTo(0,-12,-d,0);c.quadraticCurveTo(0,6,d,0);
+                }else{c.lineTo(-3,-6);c.lineTo(-d,0);c.lineTo(-3,6);c.closePath();}
+                c.fillStyle=color+'c0';c.fill();line([[-d,0],[d,0]],1.4,'#ffffff');c.restore();
+            }
+        }
+    }
+    glow(front,0,26,color);
     c.restore();
 }
