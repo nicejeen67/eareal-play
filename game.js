@@ -1,4 +1,4 @@
-import {bearName,drawBear} from './rune-bear.js?v=paint2';
+import {bearName,drawBear} from './rune-bear.js?v=walk8';
 import {edgeFetch,fieldSocketURL} from './client.js?v=field1';
 import {weaponSound,swordWind,impactSound,coinSound,travelSound,setMusicActive,riftSound,combatMusic,shatterSound} from './sound.js?v=glass1';
 import {drawStopPotion,throwDuration,burstDuration} from './stop-potion.js';
@@ -1995,6 +1995,7 @@ function peerMonster(g,t,f){
     }else if(!swing)f.motion=null;
     const pos=scalePoint(t,g.scale);
     f.walking=Number.isFinite(f.x)&&distance(f,pos)>.3;
+    if(f.elite&&f.walking)recordStep(f,pos.x-f.x,pos.y-f.y);
     Object.assign(f,pos);
     return f;
 }
