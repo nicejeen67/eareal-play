@@ -508,7 +508,7 @@ function aimStep(){
     }
     inputs.clear();g.aim=0;g.chain=null;g.target=null;g.path=[];g.aimStep=true;
     field.style.cursor='crosshair';
-    notice('battle-status',stepStatus()+' · 원 안의 바닥 클릭 · Esc 취소'+(g.companions.length?' · 동행 '+g.companions.length+'명':''));
+    notice('battle-status',stepStatus()+(player.role==='support'?' · 화면 안의 이동 가능한 바닥 클릭':' · 원 안의 바닥 클릭')+' · Esc 취소'+(g.companions.length?' · 동행 '+g.companions.length+'명':''));
 }
 function burrowAttack(manual){
     const g=game;
@@ -562,8 +562,8 @@ async function executeStep(point,ambushTarget=null){
     if(busy||g.stepping||(!g.aimStep&&!ambushTarget)||g.motion||g.over)return;
     const dest=storagePoint(point,g.scale);
     const gap=distance(point,g.hero)/g.scale;
-    if(gap<1||(!ambushTarget&&gap>player.step.radius)||!canWalk(point.x,point.y)||g.district.gates.some(gate=>distance(gate,point)<40)){
-        notice('battle-status','원 안에서 타워 입구를 제외한 이동 가능한 바닥을 클릭하세요.');return;
+    if(gap<1||(!ambushTarget&&player.role!=='support'&&gap>player.step.radius)||!canWalk(point.x,point.y)||g.district.gates.some(gate=>distance(gate,point)<40)){
+        notice('battle-status',(player.role==='support'?'화면 안에서':'원 안에서')+' 타워 입구를 제외한 이동 가능한 바닥을 클릭하세요.');return;
     }
     busy=true;g.stepping=true;
     if(ambushTarget){
@@ -3167,8 +3167,8 @@ function draw(now){
         ctx.fillText(String(coin.value),coin.x,y-9);ctx.restore();
     }
     let heroHead;
-    if(g.aimStep){
-        ctx.save();ctx.strokeStyle=player.role==='control'?'#dfabff':'#88ffd9';
+    if(g.aimStep&&player.role!=='support'){
+        ctx.save();ctx.strokeStyle='#dfabff';
         ctx.fillStyle='#83ffcd19';ctx.lineWidth=2;ctx.setLineDash([7,5]);
         ctx.beginPath();ctx.arc(g.hero.x,g.hero.y,player.step.radius*g.scale,0,Math.PI*2);
         ctx.fill();ctx.stroke();ctx.restore();
