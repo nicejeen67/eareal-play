@@ -2675,9 +2675,44 @@ function receiveCounter(g,t){
     enemyBlow({...point,boss:t.kind==='boss',damage:t.kind==='elite'?Math.ceil(Math.max(...stageEnemies.filter(e=>!e.boss).map(e=>e.damage))*1.5):patrol?Math.max(1,Math.floor(base.damage*.55)):base.damage,
         effect:patrol?null:base.effect},gameTime());
 }
+// Patrol short, walkable segments. Only a bear returning from pursuit needs a route.
+function patrolBear(foe,now,dt){
+    const s=game.scale;
+    if(!foe.patrolPoint||distance(foe,foe.patrolPoint)<2||now>=foe.patrolUntil){
+        const home=foe.home;
+        let point=null;
+        if(distance(foe,home)>170*s){
+            point=routeTo(foe,home).find(p=>distance(foe,p)>2);
+        }else{
+            const start=Math.random()*Math.PI*2;
+            for(let i=0;i<12;i++){
+                const angle=start+i*Math.PI*5/6;
+                const step=(i<6?85+Math.random()*65:44)*s;
+                const p={x:foe.x+Math.cos(angle)*step,y:foe.y+Math.sin(angle)*step};
+                if(distance(p,home)<=170*s&&canTravel(foe,p)){point=p;break;}
+            }
+        }
+        foe.patrolPoint=point??home;
+        foe.patrolUntil=now+3500+Math.random()*1500;
+    }
+    const target=foe.patrolPoint;
+    if(Math.abs(target.x-foe.x)>1)foe.face=target.x<foe.x?-1:1;
+    moveToward(foe,target,(now<foe.slow?22:52)*dt);
+}
 function updateEnemy(foe,hero,now,dt){
-    if(foe.elite&&!foe.awake){
-        if(foe.hp===foe.health&&distance(foe,hero)>175*game.scale&&(!foe.victim||foe.victim===player.id))return;
+    if(foe.elite){
+        if(now<foe.stun||now<foe.stopUntil)return;
+        const assisting=foe.victim&&foe.victim!==player.id;
+        const hit=foe.hp<(foe.lastBearHp??foe.health);
+        foe.lastBearHp=foe.hp;
+        if(hit)foe.alertUntil=now+2400;
+        const gap=distance(foe,hero);
+        if(!foe.motion&&!assisting&&!(now<foe.alertUntil)&&gap>(foe.awake?390:175)*game.scale){
+            if(foe.awake){foe.awake=false;foe.route=null;foe.routeAt=0;}
+            patrolBear(foe,now,dt);
+            return;
+        }
+        foe.patrolPoint=null;
         foe.awake=true;
     }
     const other=pursuitPoint(foe);
