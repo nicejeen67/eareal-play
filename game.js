@@ -1784,17 +1784,45 @@ function spawnEnemy(saved=null,enterRoom=false){
 }
 const patrolLimit=5;
 // A wave follows the character through districts. Only confirmed kills advance it.
+// Draw distinct outer plazas without replacement. Keep the entrance and hero plaza clear.
+function elitePlazas(g){
+    const r=g.district.field?.radius;
+    if(!r)return null;
+    const w=1672*g.scale,h=941*g.scale,tiles=[];
+    const hx=Math.floor(g.hero.x/w),hy=Math.floor(g.hero.y/h);
+    for(let y=-r;y<=r;y++)for(let x=-r;x<=r;x++){
+        if((!x&&!y)||(x===hx&&y===hy))continue;
+        tiles.push({x:x*w,y:y*h});
+    }
+    return tiles;
+}
+function fieldBearPosition(g,tiles,excluded){
+    const s=g.scale;
+    while(tiles.length){
+        const [tile]=tiles.splice(Math.floor(Math.random()*tiles.length),1);
+        for(let n=0;n<9;n++){
+            const x=tile.x+(n===8?836:244+Math.random()*1184)*s;
+            const y=tile.y+(n===8?450:160+Math.random()*620)*s;
+            const pos={x,y};
+            if(!canWalk(x,y)||distance(pos,g.hero)<760*s)continue;
+            if(excluded.some(p=>distance(pos,p)<Math.max(p.radius,p.elite?500*s:0)))continue;
+            if(routeTo(g.hero,pos).length)return pos;
+        }
+    }
+    return g.hero;
+}
 function spawnElites(g,now){
     if(g.elites.length||g.elitePending||g.area===g.stage.boss.area||g.advanceAt||g.over||g.returnPortal)return;
     const types=stageEnemies.filter(f=>!f.boss);
     const base=types.reduce((a,b)=>a.health>b.health?a:b);
     const health=Math.max(...types.map(f=>f.health))*2;
     const damage=Math.ceil(Math.max(...types.map(f=>f.damage))*1.5);
+    const tiles=elitePlazas(g);
     for(let i=g.eliteKills%10;i<10;i++){
         const excluded=enemyExclusionZones();
-        let pos=randomEnemyPosition(g.hero,excluded,Math.random,185*g.scale,670*g.scale);
-        if(pos===g.hero)pos=randomEnemyPosition(g.hero,excluded.map(p=>({...p,radius:30})),Math.random,105,920*g.scale);
-        if(pos===g.hero)pos=randomEnemyPosition(g.hero,[],Math.random,60,1200*g.scale);
+        let pos=tiles?fieldBearPosition(g,tiles,excluded):randomEnemyPosition(g.hero,excluded,Math.random,185*g.scale,670*g.scale);
+        if(!tiles&&pos===g.hero)pos=randomEnemyPosition(g.hero,excluded.map(p=>({...p,radius:30})),Math.random,105,920*g.scale);
+        if(!tiles&&pos===g.hero)pos=randomEnemyPosition(g.hero,[],Math.random,60,1200*g.scale);
         if(pos===g.hero)break;
         g.elites.push({...base,...pos,elite:true,name:bearName(g.stage.number),health,hp:health,damage,
             range:enemyRange(base),home:pos,attackAt:now+1700,slow:0,motion:null,face:g.hero.x<pos.x?-1:1});
@@ -2092,16 +2120,23 @@ async function saveProgress(force=false,enterBoss=false,partyAction){
     const now=gameTime();
     const g=game;
     if(!g)return;
+    if(!force&&g.saveQueue)return;
     const changed=[g.campaignEnemy,...g.patrols,...g.elites].some(f=>f?.hp>0&&!f.combatKey);
     const contact=[g.campaignEnemy,...g.patrols,...g.elites].some(f=>f?.hp>0&&f.justHit);
-    const interval=contact?0:g.requestTargets||changed?80:g.nearby?.length||g.shared?.length?200:g.alliance?560:1000;
+    const interval=contact?0:g.requestTargets||changed?140:g.nearby?.length||g.shared?.length?350:g.alliance?560:1000;
     if(!force&&(g.stepping||now-lastSave<interval))return;
     const data=progressPayload();
     if(!data)return false;
     if(partyAction){data.partyAction=partyAction;g.partyError='';}
     g.requestTargets=false;
     lastSave=now;
+    // Capture forced saves immediately, but send in snapshot order. Skip overlapping periodic saves.
+    const prior=g.saveQueue;
+    let release;
+    const ticket=g.saveQueue=new Promise(resolve=>{release=resolve;});
     try{
+        if(prior)await prior;
+        if(g!==game)return false;
         if(enterBoss)data.enterBoss=true;
         data.periodic=!force;
         const result=await api('/stage/save',data);
@@ -2119,6 +2154,10 @@ async function saveProgress(force=false,enterBoss=false,partyAction){
         return result.saved;
     }
     catch(e){if(partyAction)g.partyError=e.message;else if(!sessionError(e))notice('battle-status','진행 저장에 실패했습니다. 연결을 확인하세요.');}
+    finally{
+        if(g.saveQueue===ticket)g.saveQueue=null;
+        release();
+    }
 }
 function saveOnHide(){
     if(!game||game.leaving)return;
