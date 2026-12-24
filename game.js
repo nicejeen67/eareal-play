@@ -3420,6 +3420,24 @@ function groundMarker(point,label,color){
 function peerColor(peer){
     return game.allies.some(a=>a.id===peer.id)?'#85ff92':'#52f5ff';
 }
+function mapBears(g){
+    return [...g.elites,...sharedEnemies(g).filter(f=>f.elite)].filter(f=>f.hp>0);
+}
+function drawBearMarkers(ctx,g,w,h){
+    const small=w<=176;
+    ctx.save();
+    ctx.fillStyle='#ff5252';
+    ctx.strokeStyle='#300c18';
+    ctx.lineWidth=small ? .8 : 3;
+    for(const bear of mapBears(g)){
+        const x=(bear.x-WORLD.left)/WORLD.width*w;
+        const y=(bear.y-WORLD.top)/WORLD.height*h;
+        ctx.beginPath();
+        ctx.arc(x,y,small?1.9:7,0,Math.PI*2);
+        ctx.fill();ctx.stroke();
+    }
+    ctx.restore();
+}
 function drawMinimap(){
     drawZoneMap();
     const ctx=$('mini-map').getContext('2d'),peers=game.nearby??[];
@@ -3430,17 +3448,10 @@ function drawMinimap(){
         ctx.strokeStyle='#102237';ctx.lineWidth=1.2;ctx.fillStyle=peerColor(peer);
         ctx.beginPath();ctx.arc(x,y,3.5,0,Math.PI*2);ctx.fill();ctx.stroke();
     }
-    const monsters=[...livingEnemies(),...sharedEnemies(game)];
-    for(const f of monsters){
-        const x=(f.x-WORLD.left)/WORLD.width*176,y=(f.y-WORLD.top)/WORLD.height*99;
-        ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);
-        ctx.fillStyle='#ff6969';ctx.fill();
-        ctx.strokeStyle='#072236';ctx.stroke();
-    }
     const label=(fieldSync.connected?'실시간':'기본 연결')+' · 같은 구역 '+peers.length+'명';
     ctx.font='bold 10px system-ui';ctx.textAlign='left';ctx.textBaseline='top';
-    ctx.fillStyle='#081724da';ctx.fillRect(1,1,ctx.measureText(label).width+8,15);
-    ctx.fillStyle=fieldSync.connected?'#79f7ff':'#ffda88';ctx.fillText(label,5,3);
+    ctx.fillStyle='#081724da';ctx.fillRect(1,100,ctx.measureText(label).width+8,13);
+    ctx.fillStyle=fieldSync.connected?'#79f7ff':'#ffda88';ctx.fillText(label,5,101);
     ctx.restore();
 }
 function drawZoneMap(){
@@ -3459,9 +3470,11 @@ function drawZoneMap(){
         game.district.preview=preview;
     }
     ctx.drawImage(game.district.preview,x,y,w,h);
+    if(!game.district.field)drawBearMarkers(ctx,game,w,h);
     if(game.district.field){
         const mx=p=>(p.x-WORLD.left)/WORLD.width*w,my=p=>(p.y-WORLD.top)/WORLD.height*h;
         ctx.fillStyle='#0c142573';ctx.fillRect(0,0,w,h);
+        drawBearMarkers(ctx,game,w,h);
         ctx.strokeStyle='#fed997';ctx.lineWidth=1;
         ctx.strokeRect(mx(game.camera),my(game.camera),cameraWidth/WORLD.width*w,cameraHeight/WORLD.height*h);
         ctx.fillStyle='#ffdc8f';ctx.fillRect(w/2-2,h/2-2,4,4);
@@ -3577,8 +3590,8 @@ function fieldDirections(ctx,click=null){
     directions.forEach(([label,dx,dy],i)=>{
         const active=Math.abs(x+dx)<=r&&Math.abs(y+dy)<=r;
         if(ctx){
-            ctx.fillStyle=active?'#193351':'#171d2a';ctx.fillRect(44*i+1,102,42,29);
-            ctx.fillStyle=active?'#ffe4a9':'#798395';ctx.fillText(label,44*i+22,117);
+            ctx.fillStyle=active?'#193351':'#171d2a';ctx.fillRect(44*i+1,114,42,19);
+            ctx.fillStyle=active?'#ffe4a9':'#798395';ctx.fillText(label,44*i+22,124);
         }else if(active&&Math.floor(click/44)===i){
             runToSector((x+dx+r+.5)/(2*r+1),(y+dy+r+.5)/(2*r+1));
         }
@@ -3620,6 +3633,7 @@ function openTravelMap(){
     route.textContent=g.bossUnlocked?(g.bossStarted?'대장방 복귀':'대장방 길찾기'):direct?'대장방 입장':inRoom?'대장 몹 위치':'진행 몹 위치';
     route.onclick=()=>{panel.close();if(g.bossUnlocked)guideToBoss();else if(direct)enterTestBoss();else $('find-enemy').click();};
     drawDistrictImage(pen,g.district,0,0,art.width,art.height);
+    drawBearMarkers(pen,g,art.width,art.height);
     map.replaceChildren(art);
     const destinations=$('field-destinations');
     destinations.replaceChildren();
@@ -3635,7 +3649,7 @@ function openTravelMap(){
         hero.style.top=(g.hero.y-WORLD.top)/WORLD.height*100+'%';
         map.append(hero);
         const side=g.district.field.radius*2+1;
-        const here=node('span',side+'×'+side+' 연결 전장 · 현재 '+sector(g)+' · 이동할 광장을 누르세요.');
+        const here=node('span',side+'×'+side+' 연결 전장 · 현재 '+sector(g)+' · 빨간 점은 정예 곰입니다. 이동할 광장을 누르세요.');
         destinations.append(here);
         for(const gate of g.district.gates){
             const btn=node('button',gate.bossDoor?'대장방':'방 · '+areaName(gate.to));
@@ -3665,8 +3679,8 @@ function openTravelMap(){
     }
     pen.restore();
     const hero=node('span','나');hero.className='map-hero';pin(hero,g.hero);
-    if(g.campaignEnemy){
-        const target=node('button',g.campaignEnemy.boss?'대장 몹':'진행 몹');
+    if(g.campaignEnemy?.boss){
+        const target=node('button','대장 몹');
         target.className='map-enemy';
         target.onclick=()=>{panel.close();$('find-enemy').click();};
         pin(target,g.campaignEnemy);
@@ -3679,12 +3693,12 @@ function mapAction(event){
     const rect=$('mini-map').getBoundingClientRect();
     const x=(event.clientX-rect.left)*176/rect.width,y=(event.clientY-rect.top)*134/rect.height;
     const range=f=>Math.hypot(x-(f.x-WORLD.left)*176/WORLD.width,y-(f.y-WORLD.top)*99/WORLD.height);
-    const foe=[...livingEnemies(),...sharedEnemies(game)].filter(f=>range(f)<=5).sort((a,b)=>range(a)-range(b))[0];
+    const foe=mapBears(game).filter(f=>range(f)<=5).sort((a,b)=>range(a)-range(b))[0];
     if(foe){queueAttack(foe);return;}
     if(game.scale<=1)return;
     if(game.district.field){
         if(y<=99)runToSector(x/176,y/99);
-        else if(game.stage.number>1&&event.type==='pointerdown')fieldDirections(null,x);
+        else if(y>=114&&game.stage.number>1&&event.type==='pointerdown')fieldDirections(null,x);
         return;
     }
     const gate=game.district.gates.find(p=>Math.hypot(x-p.x/WORLD.width*176,y-p.y/WORLD.height*99)<=(game.stage.number>=2?15:11));
