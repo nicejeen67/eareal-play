@@ -24,6 +24,12 @@ const $=id=>document.getElementById(id);
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
 const notice=(id,text='')=>{if($(id).textContent!==text)$(id).textContent=text;};
 const catalog=await fetch('./assets/catalog.json?v=glass1').then(response=>response.json());
+const lifePotions={lifeBloom:['생명의 꽃이슬',800,'본인 또는 주변 한 명의 체력 완전 회복'],lifeChorus:['동맹의 성수',2000,'같은 단계에 접속한 동맹 전원과 본인의 체력 완전 회복']};
+for(const [id,[name,price,effect]] of Object.entries(lifePotions)){
+    const summary='루미에나 전용 · '+effect+' · 부활 불가';
+    catalog.items[id]={name,category:'마법',summary,description:summary,grade:1,shopStage:1,damage:0};
+    catalog.shop[id]=price;
+}
 const items=catalog.items,roles=catalog.roles,prices=catalog.shop;
 function weaponLife(id,w,price){
     const trait=w.kind??['','연사','정밀','범위','근접','중격'][Number(id.at(-1))];
@@ -235,7 +241,7 @@ function screen(id){
 function closeDialogs(){
     for(const id of ['sale-panel','ally-panel','inventory-panel','armory-panel','shop-panel','portal-panel','guide-panel','travel-panel'])if($(id).open)$(id).close();
 }
-function menuOpen(){return ['sale-panel','ally-panel','inventory-panel','armory-panel','shop-panel','portal-panel','guide-panel','travel-panel'].some(id=>$(id).open);}
+function menuOpen(){return !!$('life-panel')?.open||['sale-panel','ally-panel','inventory-panel','armory-panel','shop-panel','portal-panel','guide-panel','travel-panel'].some(id=>$(id).open);}
 function authMode(log){
     loginMode=log;
     $('login').hidden=!log;$('signup').hidden=log;
@@ -501,7 +507,7 @@ function attackRadius(g){
     return player.equipped?weaponReach(player.equipped):Math.max(...COMBO.map(move=>move.range))*g.reachScale;
 }
 function drawStepSeal(g,now){
-    const r=attackRadius(g),tau=Math.PI*2,t=now/1000;
+    const r=COIN_RADIUS,tau=Math.PI*2,t=now/1000;
     ctx.save();
     ctx.translate(g.hero.x,g.hero.y);
     const aura=ctx.createRadialGradient(0,0,0,0,0,r);
@@ -607,8 +613,8 @@ function arrive(g,result,ally=false){
 async function executeStep(point,ambushTarget=null){
     const g=game;
     if(busy||g.stepping||(!g.aimStep&&!ambushTarget)||g.motion||g.over)return;
-    if(player.role==='support'&&(g.fighting||distance(point,g.hero)<=attackRadius(g))){
-        notice('battle-status',g.fighting?'전투 동작이 끝나면 선택하세요.':'공격 범위 밖의 바닥을 클릭하세요.');
+    if(player.role==='support'&&(g.fighting||distance(point,g.hero)<=COIN_RADIUS)){
+        notice('battle-status',g.fighting?'전투 동작이 끝나면 선택하세요.':'코인 획득 범위 밖의 바닥을 클릭하세요.');
         return;
     }
     const dest=storagePoint(point,g.scale);
@@ -2200,7 +2206,7 @@ function progressPayload(){
     for(const field of ['guardReduction','rangeBoost','fastBoost','slowResist','dmgBoost'])snapshot[field]=game[field];
     snapshot.quickCharge=game.quickCharge;
     snapshot.shieldValue=game.shield*100/game.stats.hp;
-    return {player:player.id,run:game.run,coop:1,social:1,publicCoins:true,appearance:{face:game.face,fly:!!game.flying,form:game.formStage,shot:game.publicShot},targets:combatTargets(game,true),snapshot,revision:game.revision,alliance:game.alliance,savedAt:Date.now(),leaving:!!game.leaving};
+    return {lifeAck:game.lifeAck,player:player.id,run:game.run,coop:1,social:1,publicCoins:true,appearance:{face:game.face,fly:!!game.flying,form:game.formStage,shot:game.publicShot},targets:combatTargets(game,true),snapshot,revision:game.revision,alliance:game.alliance,savedAt:Date.now(),leaving:!!game.leaving};
 }
 async function saveProgress(force=false,enterBoss=false,partyAction){
     const now=gameTime();
@@ -2227,6 +2233,7 @@ async function saveProgress(force=false,enterBoss=false,partyAction){
         data.periodic=!force;
         const result=await api('/stage/save',data);
         if(g!==game)return false;
+        if(result.saved)receiveLife(g,result.lifePulse);
         if(result.arrival&&result.arrival.revision>g.revision){
             if(g.area!==result.arrival.area){
                 g.revision=result.arrival.revision;
@@ -3977,6 +3984,12 @@ function relicInfo(item){
     return {matched,damage:Math.floor(item.damage*(matched?120:100)/100),durability:Math.floor(item.durability*(matched?120:100)/100)};
 }
 function itemIcon(id){
+    if(Object.hasOwn(lifePotions,id)){
+        const img=node('img'),party=id==='lifeChorus';
+        img.alt=items[id].name;
+        img.src='data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><radialGradient id="a" cx=".3" cy=".25" r=".8"><stop stop-color="white"/><stop offset=".46" stop-color="${party?'#ca9aff':'#5afcd6'}"/><stop offset="1" stop-color="${party?'#5521a4':'#02555b'}"/></radialGradient></defs><path fill="#c98840" stroke="#ffe2a6" stroke-width="3" d="M23 4h18v11H23z"/><path fill="url(#a)" stroke="#ffe6b1" stroke-width="3" d="M24 14h16v9C62 32 55 60 32 60S2 32 24 23Z"/><path stroke="white" stroke-width="6" d="M32 30v20M22 40h20"/><path fill="#fff5bc" d="M50 6l3 8 8 3-8 3-3 8-3-8-8-3 8-3Z"/></svg>`);
+        return img;
+    }
     const item=items[id];
     if(id==='twin'){const icon=node('img');icon.src='./assets/twin.svg';icon.alt='';return icon;}
     if(item.category==='무기')return weaponIcon(id,item);
@@ -4053,6 +4066,7 @@ function renderProducts(rows,quantity,valid,carried){
     const ids=Object.keys(prices).filter(id=>{
         const item=items[id];
         if(item.category!==shopType||grade&&item.grade!==grade)return false;
+        if(Object.hasOwn(lifePotions,id)&&player.role!=='support')return false;
         if(id==='blink'&&!stock.has(id))return false;
         if(id==='stepPotion'&&!me.testTravel&&player.role!=='support')return false;
         if(!weapon||!family)return true;
@@ -4276,8 +4290,48 @@ function useButton(id,panel,slot){
     };
     return button;
 }
+function receiveLife(g,token){
+    if(!token||g.lifeAck===token||g.over||g.hp<=0)return;
+    g.lifeAck=token;
+    g.hp=g.stats.hp;
+    raiseLight(g.hero,'potion');
+    notice('battle-status','루미에나의 축복 · 체력 완전 회복');
+}
+function selectLifeTarget(g,id){
+    return new Promise(resolve=>{
+        const dialog=node('dialog'),title=node('h3',items[id].name);
+        dialog.id='life-panel';
+        dialog.style.cssText='width:min(360px,90vw);max-height:75vh;overflow:auto;padding:20px;background:#101d29;color:#d3ffef;border:1px solid #68e1c2;border-radius:16px';
+        dialog.append(title,node('p',items[id].summary));
+        const option=(label,value,disabled=false)=>{
+            const button=node('button',label);
+            button.type='button';button.disabled=disabled;
+            button.style.cssText='display:block;width:100%;padding:10px;margin-top:8px;height:auto;white-space:normal';
+            button.onclick=()=>dialog.close(String(value));
+            dialog.append(button);
+        };
+        if(id==='lifeChorus')option('동맹 전체 회복 · 1개 사용',0);
+        else{
+            const targets=[{id:player.id,userId:'나',role:player.role,hp:g.hp*100/g.stats.hp},...(g.roster??g.nearby??[])];
+            for(const p of targets){
+                const hp=Number.isFinite(p.hp)?' · '+Math.floor(p.hp)+'%':'';
+                option((p.userId||'#'+p.id)+' · '+roles[p.role].name+hp,p.id,p.hp>=100||p.hp<=0);
+            }
+        }
+        option('취소','');
+        dialog.onclose=()=>{dialog.remove();resolve(dialog.returnValue===''?null:Number(dialog.returnValue));};
+        document.body.append(dialog);dialog.showModal();
+    });
+}
 async function activateItem(id,panel,slot,release=false){
-    const current=game,item=items[id],equip=gear(id);
+    const current=game,item=items[id],equip=gear(id),life=Object.hasOwn(lifePotions,id);
+    let target;
+    if(life){
+        if(busy||$('life-panel'))return;
+        if(player.role!=='support'||!isBattle||!game||game.readyTime||game.over)return notice(panel+'-status','전장에서 루미에나만 사용할 수 있습니다.');
+        target=await selectLifeTarget(current,id);
+        if(target===null||game!==current||busy||current.over)return;
+    }
     if(id==='m3'){
         if(!isBattle||game.readyTime||game.over)return notice(panel+'-status','전장에 입장한 뒤 사용할 수 있습니다.');
         if(game.potion&&!game.potion.broken)return notice(panel+'-status','이미 약병을 던지고 있습니다.');
@@ -4285,14 +4339,16 @@ async function activateItem(id,panel,slot,release=false){
     }
     busy=true;
     try{
+        if(life&&(!await saveProgress(true)||game!==current||current.over))throw Error('전장 상태를 확인한 뒤 다시 사용하세요.');
         const result=await api(release?'/armory/unequip':equip?'/armory/equip':'/inventory/use',
-            {player:player.id,item:id,slot:slot===undefined?undefined:storageSlot(slot)});
+            {player:player.id,item:id,...(life?{run:current.run,target}:{}),slot:slot===undefined?undefined:storageSlot(slot)});
         if(game!==current||player?.id!==result.player.id)return;
         const previousHp=game.hp;
-        if(!equip)consumable(id);
+        if(life)receiveLife(current,result.selfHeal);
+        else if(!equip)consumable(id);
         const recovered=Math.round((game.hp-previousHp)*10)/10;
         setPlayer(result.player);
-        const effect=hasFlame()&&!equip&&item.category==='마법'?' · 마력 '+flameStatus().mana+'%':id==='m3'?' · 약병 투척':
+        const effect=life?' · '+result.healed+'명 완전 회복':hasFlame()&&!equip&&item.category==='마법'?' · 마력 '+flameStatus().mana+'%':id==='m3'?' · 약병 투척':
             id==='stepPotion'?' · '+stepStatus():item.category==='방어'?' · 받는 피해 '+armorProtection(id)+'% 감소':
             recovered>0?' · 체력 +'+recovered:item.category==='음식'?' · 체력이 이미 가득 찼습니다.':'';
         refreshItems(panel,item.name+(release?' 해제':equip?' 착용':' 사용 완료')+effect);
