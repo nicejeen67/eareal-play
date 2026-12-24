@@ -2700,6 +2700,15 @@ function patrolBear(foe,now,dt){
     if(Math.abs(target.x-foe.x)>1)foe.face=target.x<foe.x?-1:1;
     moveToward(foe,target,(now<foe.slow?22:52)*dt);
 }
+// Bear positions are at the feet. Include the head, paws and the forward attack reach.
+function bearOnScreen(foe){
+    const {x,y}=game.camera;
+    const height=enemyHeight(foe);
+    const reach=foe.motion?height*.16:0;
+    const halfWidth=height*.73+reach;
+    return foe.x+halfWidth>x&&foe.x-halfWidth<x+cameraWidth&&
+        foe.y+reach>y&&foe.y-height*1.1-reach<y+cameraHeight;
+}
 function updateEnemy(foe,hero,now,dt){
     if(foe.elite){
         if(now<foe.stun||now<foe.stopUntil)return;
@@ -2708,7 +2717,8 @@ function updateEnemy(foe,hero,now,dt){
         foe.lastBearHp=foe.hp;
         if(hit)foe.alertUntil=now+2400;
         const gap=distance(foe,hero);
-        if(!foe.motion&&!assisting&&!(now<foe.alertUntil)&&gap>(foe.awake?390:175)*game.scale){
+        const detected=bearOnScreen(foe)||(foe.awake&&gap<=390*game.scale);
+        if(!foe.motion&&!assisting&&!detected&&!(now<foe.alertUntil)){
             if(foe.awake){foe.awake=false;foe.route=null;foe.routeAt=0;}
             patrolBear(foe,now,dt);
             return;
@@ -3071,7 +3081,7 @@ function draw(now){
     if(!game||!player)return;
     const g=game;
     ctx.save();ctx.scale(cameraZoom,cameraZoom);ctx.translate(-g.camera.x,-g.camera.y);
-    const visible=p=>p.x>g.camera.x-90&&p.y>g.camera.y-90&&p.x<g.camera.x+cameraWidth+90&&p.y<g.camera.y+cameraHeight+100;
+    const visible=p=>p.elite?bearOnScreen(p):p.x>g.camera.x-90&&p.y>g.camera.y-90&&p.x<g.camera.x+cameraWidth+90&&p.y<g.camera.y+cameraHeight+100;
     const actors=[g.hero,...livingEnemies().filter(f=>!f.elite||visible(f)),...sharedEnemies(g).filter(visible)];
     if(g.nearby){
         for(const peer of g.nearby){
