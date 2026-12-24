@@ -497,18 +497,65 @@ function cancelStep(){
     field.style.cursor='';
     notice('battle-status','이동 선택 취소');
 }
+function attackRadius(g){
+    return player.equipped?weaponReach(player.equipped):Math.max(...COMBO.map(move=>move.range))*g.reachScale;
+}
+function drawStepSeal(g,now){
+    const r=attackRadius(g),tau=Math.PI*2,t=now/1000;
+    ctx.save();
+    ctx.translate(g.hero.x,g.hero.y);
+    const aura=ctx.createRadialGradient(0,0,0,0,0,r);
+    aura.addColorStop(0,'#70ffda16');
+    aura.addColorStop(.72,'#4524aa36');
+    aura.addColorStop(1,'#40ffdc78');
+    ctx.fillStyle=aura;
+    ctx.strokeStyle='#baffee';
+    ctx.lineWidth=1.6;
+    ctx.shadowColor='#00ffe5';
+    ctx.shadowBlur=9+3*Math.sin(t*4);
+    ctx.beginPath();ctx.arc(0,0,r,0,tau);ctx.fill();ctx.stroke();
+    ctx.shadowBlur=0;
+    ctx.rotate(-t*.38);
+    ctx.strokeStyle='#f2ccff';ctx.lineWidth=.8;
+    ctx.setLineDash([r*tau/32,r*tau/40]);
+    ctx.beginPath();ctx.arc(0,0,r*.9,0,tau);ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.rotate(t*.64);
+    for(let i=0;i<16;i++){
+        ctx.rotate(tau/16);
+        const d=i%4===0?6:3;
+        ctx.fillStyle=i%4===0?'#ffe6a0':'#efffff';
+        ctx.beginPath();ctx.moveTo(r,0);ctx.lineTo(r-d,d*.53);
+        ctx.lineTo(r-2*d,0);ctx.lineTo(r-d,-d*.53);ctx.fill();
+    }
+    ctx.restore();
+}
+function drawStepPrompt(g){
+    const waiting=busy||g.motion||g.fighting;
+    const label=g.stepping?'순간이동 중':waiting?'순간이동 준비 · 동작 종료 후 선택':'순간이동 준비  ·  원 밖의 바닥 클릭  ·  Esc 취소';
+    ctx.save();
+    ctx.translate(viewWidth/2,viewHeight*.22);
+    ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+    const w=ctx.measureText(label).width+32;
+    ctx.scale(Math.min(1,(viewWidth-16)/w),1);
+    ctx.fillStyle='#10132bef';ctx.strokeStyle='#81ffde';ctx.lineWidth=1;
+    ctx.beginPath();ctx.roundRect(-w/2,-16,w,32,16);ctx.fill();ctx.stroke();
+    ctx.fillStyle='#c2fff0';ctx.fillText(label,0,0);
+    ctx.restore();
+}
 function aimStep(){
     const g=game;
+    if(g.stepping)return;
     if(g.aimStep)return cancelStep();
-    if(g.over||busy||g.fighting||g.motion||menuOpen())return;
+    if(g.over||menuOpen()||(player.role!=='support'&&(busy||g.fighting||g.motion)))return;
     if(player.role!=='control'&&!player.step?.left){
         notice('battle-status',!player.step?'게임 서버를 다시 시작해 주세요.':
             g.stage.number===1?'1단계 순간이동 횟수를 모두 사용했습니다.':'이동 횟수를 모두 사용했습니다. 공간 이동 마법약을 사용하세요.');
         return;
     }
-    inputs.clear();g.aim=0;g.chain=null;g.target=null;g.path=[];g.aimStep=true;
+    inputs.clear();g.aim=0;g.chain=null;g.target=null;g.path=[];g.spaceUntil=0;g.aimStep=true;
     field.style.cursor='crosshair';
-    notice('battle-status',stepStatus()+(player.role==='support'?' · 화면 안의 이동 가능한 바닥 클릭':' · 원 안의 바닥 클릭')+' · Esc 취소'+(g.companions.length?' · 동행 '+g.companions.length+'명':''));
+    notice('battle-status',stepStatus()+(player.role==='support'?' · 빛나는 원 밖의 바닥 클릭':' · 원 안의 바닥 클릭')+' · Esc 취소'+(g.companions.length?' · 동행 '+g.companions.length+'명':''));
 }
 function burrowAttack(manual){
     const g=game;
@@ -560,10 +607,14 @@ function arrive(g,result,ally=false){
 async function executeStep(point,ambushTarget=null){
     const g=game;
     if(busy||g.stepping||(!g.aimStep&&!ambushTarget)||g.motion||g.over)return;
+    if(player.role==='support'&&(g.fighting||distance(point,g.hero)<=attackRadius(g))){
+        notice('battle-status',g.fighting?'전투 동작이 끝나면 선택하세요.':'공격 범위 밖의 바닥을 클릭하세요.');
+        return;
+    }
     const dest=storagePoint(point,g.scale);
     const gap=distance(point,g.hero)/g.scale;
     if(gap<1||(!ambushTarget&&player.role!=='support'&&gap>player.step.radius)||!canWalk(point.x,point.y)||g.district.gates.some(gate=>distance(gate,point)<40)){
-        notice('battle-status',(player.role==='support'?'화면 안에서':'원 안에서')+' 타워 입구를 제외한 이동 가능한 바닥을 클릭하세요.');return;
+        notice('battle-status',(player.role==='support'?'원 밖에서':'원 안에서')+' 타워 입구를 제외한 이동 가능한 바닥을 클릭하세요.');return;
     }
     busy=true;g.stepping=true;
     if(ambushTarget){
@@ -1132,7 +1183,7 @@ function hud(){
     const spinWait=Math.ceil((game.spinUntil-gameTime())/(1000*gameSpeed));
     notice('combo-step',active?.spin?active.move.name+' · '+active.turn+' / '+spinTurns:game.flying?'비행 '+remainingFlight.toFixed(1)+'초 · Shift+F 착지':active?.special||active?.weapon||active?.single ? active.move.name : active ? (active.hitNumber+1)+'/2 · '+active.move.name :
         spinName()?'F '+spinName()+(spinWait>0?' · '+spinWait+'초':'')+(canFly()?' · Shift+F 비행':''):
-        player.role==='support'?'F '+stepStatus():player.equipped?'클릭 · 장착 무기 공격':game.chain ? '연계 공격 준비' : '클릭 · 무작위 2연타');
+        player.role==='support'?'R '+stepStatus():player.equipped?'클릭 · 장착 무기 공격':game.chain ? '연계 공격 준비' : '클릭 · 무작위 2연타');
     const guard=Math.max(0,game.guardUntil-gameTime())/(1000*gameSpeed);
     notice('guard-count',game.twinUntil>gameTime()?'쌍격 '+Math.ceil((game.twinUntil-gameTime())/(1000*gameSpeed))+'초':game.shieldUntil>gameTime()&&game.shield>0?'보호막 '+Math.ceil(game.shield):guard ? '피해 감소 · '+guard.toFixed(1)+'초' :
         game.burnUntil>gameTime()?'화상':game.slowUntil>gameTime()?'감속':
@@ -3167,7 +3218,8 @@ function draw(now){
         ctx.fillText(String(coin.value),coin.x,y-9);ctx.restore();
     }
     let heroHead;
-    if(g.aimStep&&player.role!=='support'){
+    if(g.aimStep&&player.role==='support')drawStepSeal(g,now);
+    else if(g.aimStep){
         ctx.save();ctx.strokeStyle='#dfabff';
         ctx.fillStyle='#83ffcd19';ctx.lineWidth=2;ctx.setLineDash([7,5]);
         ctx.beginPath();ctx.arc(g.hero.x,g.hero.y,player.step.radius*g.scale,0,Math.PI*2);
@@ -3402,6 +3454,7 @@ function draw(now){
     heroHealth();
     ctx.restore();
     drawMinimap();
+    if(g.aimStep&&player.role==='support')drawStepPrompt(g);
 }
 function heroHealth(){
     const ratio=clamp(game.hp/game.stats.hp,0,1),y=-6;
@@ -4096,7 +4149,7 @@ function spaceAttack(g,now){
     if(busy||g.fighting||g.motion||g.over||g.aimStep||g.chain)return;
     if(player.equipped&&now<g.skillAt)return;
     const h=g.hero,weapon=player.equipped;
-    const reach=weapon?weaponReach(weapon):Math.max(...COMBO.map(move=>move.range))*g.reachScale;
+    const reach=attackRadius(g);
     const candidates=attackTargets().filter(f=>f.hp>0&&distance(h,f)<=reach&&canTravel(h,f));
     const enemy=candidates.includes(g.pickedEnemy)?g.pickedEnemy:
         candidates.sort((a,b)=>distance(h,a)-distance(h,b))[0];
