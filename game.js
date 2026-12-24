@@ -1783,8 +1783,8 @@ function spawnEnemy(saved=null,enterRoom=false){
     if(!game.enemy)selectEnemy(game.campaignEnemy);
 }
 const patrolLimit=5;
-// A wave follows the character through districts. Only confirmed kills advance it.
-// Draw distinct outer plazas without replacement. Keep the entrance and hero plaza clear.
+// Fill separate plazas first. A second pass supplies the remaining field bears.
+const fieldBearLimit=50;
 function elitePlazas(g){
     const r=g.district.field?.radius;
     if(!r)return null;
@@ -1792,17 +1792,23 @@ function elitePlazas(g){
     const hx=Math.floor(g.hero.x/w),hy=Math.floor(g.hero.y/h);
     for(let y=-r;y<=r;y++)for(let x=-r;x<=r;x++){
         if((!x&&!y)||(x===hx&&y===hy))continue;
-        tiles.push({x:x*w,y:y*h});
+        const count=g.elites.filter(f=>Math.floor(f.x/w)===x&&Math.floor(f.y/h)===y).length;
+        if(count<2)tiles.push({x:x*w,y:y*h,count});
     }
-    return tiles;
+    for(let i=tiles.length-1;i>0;i--){
+        const j=Math.floor(Math.random()*(i+1));
+        [tiles[i],tiles[j]]=[tiles[j],tiles[i]];
+    }
+    // Replacements may move to any available plaza, not only the one just vacated.
+    return g.elites.length?tiles:tiles.sort((a,b)=>b.count-a.count);
 }
 function fieldBearPosition(g,tiles,excluded){
     const s=g.scale;
     while(tiles.length){
-        const [tile]=tiles.splice(Math.floor(Math.random()*tiles.length),1);
-        for(let n=0;n<9;n++){
-            const x=tile.x+(n===8?836:244+Math.random()*1184)*s;
-            const y=tile.y+(n===8?450:160+Math.random()*620)*s;
+        const tile=tiles.pop();
+        for(let n=0;n<11;n++){
+            const x=tile.x+(n>=8?[836,272,1400][n-8]:244+Math.random()*1184)*s;
+            const y=tile.y+(n>=8?450:160+Math.random()*620)*s;
             const pos={x,y};
             if(!canWalk(x,y)||distance(pos,g.hero)<760*s)continue;
             if(excluded.some(p=>distance(pos,p)<Math.max(p.radius,p.elite?500*s:0)))continue;
@@ -1812,17 +1818,25 @@ function fieldBearPosition(g,tiles,excluded){
     return g.hero;
 }
 function spawnElites(g,now){
-    if(g.elites.length||g.elitePending||g.area===g.stage.boss.area||g.advanceAt||g.over||g.returnPortal)return;
+    const field=!!g.district.field?.radius;
+    if(g.area===g.stage.boss.area||g.advanceAt||g.over||g.returnPortal)return;
+    if(field?g.elites.length>=fieldBearLimit:(g.elites.length||g.elitePending))return;
     const types=stageEnemies.filter(f=>!f.boss);
     const base=types.reduce((a,b)=>a.health>b.health?a:b);
     const health=Math.max(...types.map(f=>f.health))*2;
     const damage=Math.ceil(Math.max(...types.map(f=>f.damage))*1.5);
-    const tiles=elitePlazas(g);
-    for(let i=g.eliteKills%10;i<10;i++){
+    let tiles=elitePlazas(g);
+    const missing=field?fieldBearLimit-g.elites.length:10-g.eliteKills%10;
+    for(let i=0;i<missing;i++){
+        if(field&&!tiles.length)tiles=elitePlazas(g);
         const excluded=enemyExclusionZones();
         let pos=tiles?fieldBearPosition(g,tiles,excluded):randomEnemyPosition(g.hero,excluded,Math.random,185*g.scale,670*g.scale);
         if(!tiles&&pos===g.hero)pos=randomEnemyPosition(g.hero,excluded.map(p=>({...p,radius:30})),Math.random,105,920*g.scale);
         if(!tiles&&pos===g.hero)pos=randomEnemyPosition(g.hero,[],Math.random,60,1200*g.scale);
+        if(field&&pos===g.hero){
+            tiles=elitePlazas(g);
+            pos=fieldBearPosition(g,tiles,excluded);
+        }
         if(pos===g.hero)break;
         g.elites.push({...base,...pos,elite:true,name:bearName(g.stage.number),health,hp:health,damage,
             range:enemyRange(base),home:pos,attackAt:now+1700,slow:0,motion:null,face:g.hero.x<pos.x?-1:1});
@@ -1846,11 +1860,12 @@ function settleElite(g,enemy){
         addWeaponDrop(g,result.milestone,enemy,area);
         g.eliteKills=result.eliteKills;
         g.elites=g.elites.filter(f=>f!==enemy);
+        if(g.area===area&&g.district.field)spawnElites(g,gameTime());
         player.coins=result.player.coins;
         player.experience=result.player.experience;
         player.relics.eliteKills=result.player.relics.eliteKills;
         addWeaponDrop(g,result.weaponDrop,enemy,area);
-        notice('battle-status','정예 '+((g.eliteKills-1)%10+1)+'/10 · +50,000 코인 · 경험치 +30 · '+items[result.weaponDrop.item].name+' 드롭');
+        notice('battle-status','정예 곰 누적 '+g.eliteKills+'마리 처치 · +50,000 코인 · 경험치 +30 · '+items[result.weaponDrop.item].name+' 드롭');
         hud();
     }).catch(e=>{
         enemy.hp=1;enemy.settling=false;g.requestTargets=true;
@@ -1920,7 +1935,19 @@ function addPatrol(now,entry,from=null){
 }
 // A shared monster belongs to one run. Only that run can settle the kill.
 function combatTargets(g,report=false){
-    return [g.campaignEnemy,...g.patrols,...g.elites].filter(f=>f?.hp>0).map(f=>{
+    // Keep the existing server budget of one main, five patrols and ten elites.
+    const bears=activeBears(g);
+    if(report){
+        for(const f of g.elites){
+            if(f.hp<=0||!f.reported||bears.includes(f))continue;
+            // The server retains removed targets as dead for late kill requests.
+            f.reported=false;
+            f.combatKey=null;
+            f.applied=0;
+        }
+    }
+    return [g.campaignEnemy,...g.patrols,...bears].filter(f=>f?.hp>0).map(f=>{
+        if(report&&f.elite)f.reported=true;
         if(!f.combatKey)g.requestTargets=true;
         f.combatKey??=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
         const contact=report&&f.justHit?f.contacts:undefined;
@@ -1931,6 +1958,12 @@ function combatTargets(g,report=false){
             slot:stageEnemies.findIndex(e=>e.art===f.art),...storagePoint(f,g.scale),
             counter:f.counter,max:f.health,hp:f.hp,hits:f.contacts??0,applied:f.applied??0};
     });
+}
+function activeBears(g){
+    if(g.elites.length<=10)return g.elites;
+    const priority=f=>f.justHit?0:f===g.enemy?1:f.motion||(f.victim&&f.victim!==player.id)?2:3;
+    return g.elites.filter(f=>f.hp>0&&(priority(f)<3||distance(f,g.hero)<1250*g.scale))
+        .sort((a,b)=>priority(a)-priority(b)||distance(a,g.hero)-distance(b,g.hero)).slice(0,10);
 }
 function showShare(g,r){
     if(!r||g.receipt===r.key)return;
@@ -2121,7 +2154,7 @@ async function saveProgress(force=false,enterBoss=false,partyAction){
     const g=game;
     if(!g)return;
     if(!force&&g.saveQueue)return;
-    const changed=[g.campaignEnemy,...g.patrols,...g.elites].some(f=>f?.hp>0&&!f.combatKey);
+    const changed=[g.campaignEnemy,...g.patrols].some(f=>f?.hp>0&&!f.combatKey);
     const contact=[g.campaignEnemy,...g.patrols,...g.elites].some(f=>f?.hp>0&&f.justHit);
     const interval=contact?0:g.requestTargets||changed?140:g.nearby?.length||g.shared?.length?350:g.alliance?560:1000;
     if(!force&&(g.stepping||now-lastSave<interval))return;
@@ -3003,7 +3036,7 @@ function draw(now){
     const g=game;
     ctx.save();ctx.scale(cameraZoom,cameraZoom);ctx.translate(-g.camera.x,-g.camera.y);
     const visible=p=>p.x>g.camera.x-90&&p.y>g.camera.y-90&&p.x<g.camera.x+cameraWidth+90&&p.y<g.camera.y+cameraHeight+100;
-    const actors=[g.hero,...livingEnemies(),...sharedEnemies(g).filter(visible)];
+    const actors=[g.hero,...livingEnemies().filter(f=>!f.elite||visible(f)),...sharedEnemies(g).filter(visible)];
     if(g.nearby){
         for(const peer of g.nearby){
             const dx=peer.target.x-peer.x,dy=peer.target.y-peer.y;
