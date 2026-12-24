@@ -1,4 +1,4 @@
-import {bearName,drawBear} from './rune-bear.js?v=1';
+import {bearName,drawBear} from './rune-bear.js?v=paint2';
 import {edgeFetch,fieldSocketURL} from './client.js?v=field1';
 import {weaponSound,swordWind,impactSound,coinSound,travelSound,setMusicActive,riftSound,combatMusic,shatterSound} from './sound.js?v=glass1';
 import {drawStopPotion,throwDuration,burstDuration} from './stop-potion.js';
