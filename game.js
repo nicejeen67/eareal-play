@@ -4024,16 +4024,14 @@ function itemHelp(id){
     if(id==='m3')return '발밑에 던져 약병이 깨질 때 F키 범위 안의 몹을 '+stopSeconds+'초간 마비시킵니다.';
     if(item.affinity){
         const {matched,damage,durability}=relicInfo(item);
-        const vault=player.relics?.vault?.[id];
         return item.grade+'등급 '+item.family+' · 공격력 '+damage+' · 내구도 '+durability+
-            (matched?' · 적성 +20% 적용':' · '+roles[item.affinity].name+' 적성')+
-            (vault?.length?' · 무기고 잔여 '+vault.join(', '):'');
+            (matched?' · 적성 +20% 적용':' · '+roles[item.affinity].name+' 적성');
     }
     if(id==='g2m4')return summary+' 이 전장에서는 화상도 해제합니다.';
     if(id==='g3m3'||id==='g4m4')return summary+' 지속 중 감속도 방지합니다.';
     if(item.category==='음식')return '체력 '+foodHealing(item)+' 즉시 회복 · '+summary;
     if(item.category==='방어')return '장착 중 받는 피해 '+armorProtection(id)+'% 감소'+(id==='d4'?' · 감속 시간 8% 단축':'');
-    if(item.category==='무기')return (item.kind??'일반 무기')+' · 공격력 '+item.damage+' · 내구도 '+item.durability+(player.relics?.vault?.[id]?' · 잔여 '+player.relics.vault[id].join(', '):'');
+    if(item.category==='무기')return (item.kind??'일반 무기')+' · 공격력 '+item.damage+' · 내구도 '+item.durability;
     if(item.category==='마법')return summary.replaceAll('내구도','체력').replace('기체가 파괴될','쓰러질');
     return summary;
 }
@@ -4474,8 +4472,11 @@ function renderArmory(){
         row.classList.toggle('worn',worn(id));
         const item=items[id],carried=player.inventory.reduce((sum,e)=>sum+(e.id===id?e.quantity:0),0);
         const part=item.category==='방어'?Object.values(armorNames)[Number(id.at(-1))-1]:item.category;
+        const quantity=item.category==='무기'
+            ? '잔여 '+Math.max(0,stored-Number(worn(id)))+'개'
+            : '무기고 '+stored+'개'+(suppliesTab?' · 보관함 '+carried+'개':'');
         info.append(node('small',part+' · '+item.grade+'등급'+(worn(id)?' · 착용 중':'')),
-            node('strong',item.name),node('small','무기고 '+stored+'개'+(suppliesTab?' · 보관함 '+carried+'개':'')),
+            node('strong',item.name),node('small',quantity),
             node('small',itemHelp(id)));
         const actions=node('div');
         if(gear(id))actions.append(useButton(id,'armory'));
