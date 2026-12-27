@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T-27 · 사계절 전차 작전 | PLAYDECK</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f5f7fc;background:#090f17;font:16px/1.65 "Malgun Gothic",sans-serif;word-break:keep-all}
+main{min-height:100svh;display:flex;flex-direction:column;justify-content:space-between;padding:4vh 7vw;background:linear-gradient(0deg,#080e16 0%,transparent 45%),linear-gradient(90deg,#080d15f5, #0b142393 42%,transparent 85%),url(iron.webp) center/cover}
+nav,footer,.actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}nav,footer{justify-content:space-between}a{color:inherit;text-decoration:none}a:hover{color:#c2fc69}
+b{font:italic 1000 23px Arial;letter-spacing:-1px}small,em{font:700 13px monospace;letter-spacing:.16em;color:#c2fc69}
+section{padding:9vh 0;animation:enter .7s ease-out}h1{font:italic 1000 clamp(100px,16vw,255px)/.95 Arial;letter-spacing:-.085em;margin:12px 0 24px -.04em;text-shadow:0 8px 30px #03101e66}
+h2{font-size:clamp(24px,3vw,40px);margin:0;letter-spacing:-.06em}p{color:#d7e1eb;max-width:420px;margin:12px 0 28px}
+button,.actions a{font:700 16px sans-serif;background:#0c1624c9;border:1px solid #ffffff60;border-radius:8px;padding:17px 24px;color:white;cursor:pointer}.actions a{background:#c2fc69;color:#101718;border-color:transparent}button:hover,.actions a:hover{background:white;color:#111}
+footer{border-top:1px solid #ffffff40;padding-top:18px;color:#bdcad7;font-size:14px}
+dialog{width:min(440px,92%);background:#101b28;color:white;border:1px solid #455469;padding:28px;border-radius:14px}dialog::backdrop{background:#050a13cc}dialog h2{font-size:26px}li{margin:12px 0}ol{padding-left:22px}
+@keyframes enter{from{opacity:0;transform:translateY(18px)}}@media(prefers-reduced-motion:reduce){section{animation:none}}
+@media(max-width:650px){main{background:linear-gradient(#080e1688,transparent 22%,#080e16dd 50%,#080e16 76%),url(iron.webp) center top/auto 54svh no-repeat}section{padding:28svh 0 5vh}.actions>*{flex:1;text-align:center;white-space:nowrap}.actions a,button{padding:15px 10px}nav{font-size:14px}}
+</style></head><body>
+<main><nav><b>PLAYDECK</b><a href="index.html">← 게임 목록</a></nav>
+<section><small>TACTICAL ARMOR / 01</small><h1>T-27</h1>
+<h2>사계절 전차 작전</h2><p>전차 한 대로 출격하세요. 전투 보상으로 동료를 영입하고 기체를 강화해 네 계절의 전장을 돌파하세요.</p>
+<div class="actions"><a href="http://127.0.0.1:3000/">PC 서버 접속 ↗</a><button onclick="document.querySelector('dialog').showModal()">실행 안내</button></div></section>
+<footer><em>PC ONLY</em><span>이 PC에서 T-27 서버를 먼저 실행하세요.</span></footer></main>
+<dialog aria-labelledby="guide"><h2 id="guide">출격 준비</h2><ol><li>Node.js 24 이상이 설치된 PC에서 T-27 폴더의 START_WINDOWS.bat를 실행하세요.</li><li>서버 창을 열어 두고 PC 서버 접속을 누르세요.</li><li>신규 회원은 가입 후 관리자 승인이 필요합니다. 기존 회원은 로그인하면 저장한 작전을 이어갑니다.</li></ol><form method="dialog"><button>닫기</button></form></dialog></body></html>
