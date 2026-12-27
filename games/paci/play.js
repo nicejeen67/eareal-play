@@ -45,7 +45,7 @@ function showStages(i){
 $('stageBack').onclick=()=>travelDialog.close()
 let state,me,hero,id,action='',last=0
 function img(n){
- if(!cache.has(n)){let i=new Image();i.src=n==='enemy'?'enemy.png':n+'.webp';cache.set(n,i)}
+ if(!cache.has(n)){let i=new Image();i.src=n==='enemy'?'enemy.png':(window.paciSprites[n+'.webp']||n+'.webp');cache.set(n,i)}
  return cache.get(n)
 }
 names.forEach((n,i)=>{

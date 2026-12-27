@@ -64,7 +64,7 @@ function enableEffects(){
    effectsAudio[kind+(swing?'-swing':'')]=buf
   }
  }
- fetch('mitt-02.wav',{cache:'no-cache'}).then(r=>{
+ fetch(window.paciSprites['mitt-02.wav']||'mitt-02.wav',{cache:'no-cache'}).then(r=>{
   if(!r.ok)throw Error('mitt-02')
   return r.arrayBuffer()
  }).then(bytes=>audio.decodeAudioData(bytes)).then(buf=>effectsAudio['mitt-02']=buf)

@@ -227,12 +227,12 @@ id=goodsPanel hidden>
 <div id=loginStatus role=status></div>
 <label id=passwordRow><span id=passwordTitle>비밀번호</span><input name=password type=password autocomplete=current-password required minlength=8 maxlength=128 placeholder="8자 이상"></label>
 <label id=confirmRow style="display:none">비밀번호 확인<input name=confirmPassword type=password autocomplete=new-password required disabled maxlength=128 placeholder="비밀번호를 한 번 더 입력하세요"></label>
-<label id=nextRow hidden>새 비밀번호<input name=next type=password autocomplete=new-password required minlength=8 maxlength=128></label>
+<label id=nextRow style="display:none">새 비밀번호<input name=next type=password autocomplete=new-password required minlength=8 maxlength=128></label>
 <div id=details hidden>
 <label>이름<input name=name autocomplete=name required maxlength=40></label>
 <label>전화번호<input name=phone type=tel autocomplete=tel required placeholder="010-1234-5678"></label>
 <label>생년월일<input name=birth type=date autocomplete=bday required min=1900-01-01></label>
-<p>회원 정보는 이 PC에 저장됩니다.</p>
+<p>회원 정보와 캐릭터 기록은 파시 전용 클라우드에 저장됩니다.</p>
 </div>
 <p>만 19세 미만은 한국 시간 밤 10시부터 다음 날 오전 6시까지 게임을 이용할 수 없습니다.</p>
 <p id=feedback role=alert></p>
@@ -242,8 +242,8 @@ id=goodsPanel hidden>
 </form></div>
 <button id=logout hidden>로그아웃</button>
 <button id=switchHero hidden style="position:fixed;right:116px;bottom:16px;z-index:10;color:#80f5d0">캐릭터 변경</button>
-<script src=map.js></script><script src=district.js></script><script src=common.js></script>
-<script src=0.js></script><script src=1.js></script><script src=2.js></script><script src=3.js></script><script src=mouse.js></script><script src=foe.js></script><script src=stats.js></script><script src=scale.js></script><script src=effects.js></script><script src=store.js></script><style>
+<script src=set0.js></script><script src=set1.js></script><script src=set2.js></script><script src=set3.js></script><script src=set4.js></script><script src=map.js></script><script src=district.js></script><script src=common.js></script>
+<script src=0.js></script><script src=1.js></script><script src=2.js></script><script src=3.js></script><script src=mouse.js></script><script src=foe.js></script><script src=stats.js></script><script src=scale.js></script><script src=effects.js?v=pack1></script><script src=store.js></script><style>
 #travelDialog{margin:auto;color:#f5fbff;background:#0a1b29;border:1px solid #5f8094;border-radius:20px;padding:clamp(15px,3vw,32px);width:min(96vw,1000px);max-height:92dvh;overflow:auto;overscroll-behavior:contain}
 #travelDialog::backdrop{background:#06131bef;backdrop-filter:blur(8px)}
 #travelDialog header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:18px}
@@ -265,7 +265,7 @@ id=goodsPanel hidden>
 </style>
 <dialog id="travelDialog" aria-labelledby="stageTitle"><header><div><small id="stageStep"></small><h2 id="stageTitle">스테이지 선택</h2><div id="chosen"></div></div><button id="stageBack">캐릭터 다시 선택</button></header><div id="stageList"></div></dialog>
 <script src=stages.js></script>
-<output style="position:fixed;bottom:6px;right:8px;z-index:99999;background:#102638df;color:#afffe3;font-size:12px;padding:5px 9px;border-radius:8px;pointer-events:none" id=cloudStatus></output><script src=paci.js></script><script>document.getElementById('feedback').textContent='로그인할 수 있습니다. 게임 리소스 배포가 끝나면 새로고침해 주세요.';const actualRequest=window.paciRequest;window.paciRequest=async(...args)=>{const r=await actualRequest(...args);if(['/login','/signup'].includes(args[0])){const data=await r.clone().json();if(data.token){document.getElementById('memberForm').reset();document.getElementById('memberForm').innerHTML='<h1>PASI</h1><h2>로그인 완료</h2><p>저장된 캐릭터 '+data.characters.length+'개를 확인했습니다.</p><p>게임 리소스 배포 중입니다. 잠시 후 새로고침해 주세요.</p><button type="button" onclick="location.reload()">새로고침</button>';return new Promise(()=>{})}}return r}</script><script src=play.js></script></html>
+<output style="position:fixed;bottom:6px;right:8px;z-index:99999;background:#102638df;color:#afffe3;font-size:12px;padding:5px 9px;border-radius:8px;pointer-events:none" id=cloudStatus></output><script src=paci.js?v=web1></script><script src=play.js?v=pack1></script></html>
 
 
 
