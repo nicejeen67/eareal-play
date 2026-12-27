@@ -1,4 +1,4 @@
-﻿const gangArt=new Image()
+const gangArt=new Image()
 gangArt.src='gang.png'
 const suitFallback=new Image()
 suitFallback.src='enemy.png'

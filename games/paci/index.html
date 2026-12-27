@@ -1,1 +1,302 @@
-<!doctype html><html lang="ko"><meta charset="utf-8"><title>파시</title><h1>파시</h1><p>웹 게임을 준비하고 있습니다.</p><a href="../">게임 목록</a></html>
+<!doctype html><html lang=ko data-cloud><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,"><title>PASI | 파시 웹 계정</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#152732;color:white;font: bold 14px "Malgun Gothic";overflow:hidden}
+canvas.screen,#start{position:fixed;inset:0;width:100%;height:100%}
+#world{background:linear-gradient(#7cacc3,#e7d6b9)}
+#start{display:grid;place-content:center;text-align:center;background:linear-gradient(110deg,#06111cec,#122031ad);backdrop-filter:blur(5px)}
+h1{font:italic 1000 74px Arial;margin:0;letter-spacing:-5px}small,b{color:#80f5d0;letter-spacing:3px}
+h2{margin:8px 0 22px;font-size:19px}button,.panel{background:#091521eb;border:1px solid #abc9d942;border-radius:10px;color:white;padding:13px;font:inherit}
+button{cursor:pointer}button:hover,button.on{background:#14504d;border-color:#77fada;transform:translateY(-4px)}
+#cards{display:flex;gap:14px}#cards button{width:min(21vw,205px);background-image:radial-gradient(ellipse at center,#53737d75,transparent 70%);font-size:21px}
+#cards canvas{display:block;width:100%;height:min(37vh,320px);object-fit:cover}#cards span{display:block;color:#86eed3;font-size:13px;margin:6px}
+.panel{position:fixed}#stats{left:20px;top:20px;width:265px}#stats div{display:flex;justify-content:space-between}progress{width:100%;accent-color:#4ce4a7;margin:7px 0}
+#info{right:20px;top:20px;text-align:right;line-height:1.8}#bar{position:fixed;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:5px}
+#bar button{width:min(11vw,110px);font-size:12px;padding:6px;height:72px;word-break:keep-all}
+#bar b{display:block;font-size:16px}#hint{bottom:22px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:8px 15px}
+#start p{color:#c7d6dc}#minimap{display:block;width:220px;height:86px}
+#bar{width:min(880px,calc(100vw - 600px));gap:4px}
+#bar button{flex:1;min-width:0;width:auto;height:62px;background:#06152255;border:1px solid #ffffff40;text-shadow:0 1px 3px #000,0 0 5px #000;padding:3px;line-height:1.2;overflow:hidden}
+#bar button:hover,#bar button.on{background:#104a46a8;border-color:#80f5d0}
+#bar b{color:#adffdf;font-size:19px;letter-spacing:0}
+#bar span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#hint{pointer-events:none}
+#stats,#info{pointer-events:none}
+@media(max-width:1200px){#bar span{display:none}#bar button{height:40px}}
+@media(max-width:900px){#bar{width:96vw;top:5px}#stats,#info{top:52px;max-width:46vw}#minimap{max-width:100%}}
+#stats{padding:14px 16px;border-radius:18px;background:linear-gradient(130deg,#152b42bd,#09142691);backdrop-filter:blur(18px) saturate(145%);-webkit-backdrop-filter:blur(18px) saturate(145%);border:1px solid #ffffff56;box-shadow:inset 0 1px 0 #ffffff27,0 8px 26px #06132235;text-shadow:0 1px 3px #0009;font-variant-numeric:tabular-nums}
+#hero-name{display:block;margin-bottom:10px;font-size:16px}
+#stats label{display:flex;align-items:center;gap:10px;font-size:12px;line-height:23px}
+#stats label span{width:38px;color:#fff}
+#stats output{width:54px;text-align:right;color:var(--tone);white-space:nowrap}
+#stats progress{flex:1;min-width:0;height:8px;margin:0;border:none;border-radius:8px;overflow:hidden;appearance:none;background:#06132288;box-shadow:0 1px 0 #fff2}
+#stats progress::-webkit-progress-bar{background:transparent}
+#stats progress::-webkit-progress-value{background:linear-gradient(90deg,var(--base),var(--tone));border-radius:8px;transition:width .09s linear}
+#stats progress::-moz-progress-bar{background:linear-gradient(90deg,var(--base),var(--tone));border-radius:8px}
+#stats #money{margin-top:9px;padding-top:9px;border-top:1px solid #ffffff38;font-size:12px;color:#f0f6ff}
+@media(max-width:600px){#stats{left:6px;padding:9px}#stats label{gap:3px}#stats output{width:46px;font-size:10px}#stats #money{font-size:10px}}
+#bagBtn{pointer-events:auto;padding:3px 9px}
+#goodsPanel{left:50%;top:50%;transform:translate(-50%,-50%);width:min(430px,92vw);max-height:75vh;overflow:auto;z-index:5;background:#0a192af0;backdrop-filter:blur(18px);padding:20px}
+#goodsPanel header,#goodsList article{display:flex;justify-content:space-between;align-items:center;gap:12px}
+#goodsList article{padding:10px 0;border-top:1px solid #ffffff30}
+#goodsList p{margin:4px 0;color:#bad0e2;font-size:12px}
+#goodsPanel button{padding:9px}#result,#buffs{color:#ffdc99;font-size:12px;line-height:1.7}
+#buffs{display:block!important}#buffs:not(:empty){margin-top:5px}
+#rewards{position:fixed;top:12px;left:50%;transform:translateX(-50%);display:flex;border-radius:18px;border:1px solid #ffffff61;backdrop-filter:blur(20px) saturate(155%);background:linear-gradient(125deg,#102639c9,#0b192d99);box-shadow:inset 0 1px #ffffff35,0 5px 20px #07142340;pointer-events:none;padding:8px 0;color:#e6f4ff;font-size:12px;text-align:center;text-shadow:0 1px 3px #081221}
+#rewards div{min-width:136px;padding:0 16px}
+#rewards div+div{border-left:1px solid #ffffff42}
+#rewards strong{display:block;font:800 22px/1.2 Arial;color:#94ffe0;font-variant-numeric:tabular-nums}
+#rewards #coin-number{color:#ffdb77}
+#bar{top:84px}
+@media(max-width:900px){#bar{top:78px}#stats,#info{top:126px}#rewards{top:7px}}
+#bar b{font-size:clamp(11px,1.15vw,17px);white-space:nowrap}@media(min-width:901px) and (max-width:1040px){#bar button{padding:0}#bar b{font-size:10px}}#stats{background:linear-gradient(125deg,#0b1f3254,#09142629);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px);padding:12px 14px;text-shadow:0 1px 3px #00101f,0 0 5px #00101f99}
+#stats header{display:flex;align-items:center;gap:12px;margin-bottom:7px}
+#portrait{width:54px;height:54px;border-radius:50%;border:1px solid #fffb;background:#dbeefe52;box-shadow:0 2px 8px #09142855}
+#hero-name{margin:0;font-size:15px}
+#stats label{display:grid;grid-template-columns:38px 1fr;gap:0 6px;align-items:center;line-height:24px}
+#stats label span{grid-column:1;grid-row:1}
+#stats label progress,#stats label output{grid-column:2;grid-row:1;width:100%}
+#stats label progress{height:21px;background:#05162a9c}
+#stats label output{position:relative;z-index:1;justify-self:end;width:auto;min-width:44px;margin-right:3px;padding:0 5px;border-radius:5px;background:#071627bf;line-height:15px;text-align:right;font-size:11px;font-weight:700;color:white;text-shadow:0 1px 2px #001021}
+#stats #money{margin-top:6px;padding-top:7px}
+@media(max-width:600px){#stats{padding:8px}#portrait{width:36px;height:36px}#hero-name{font-size:12px}#stats header{gap:6px}#stats label output{font-size:10px}}#slots{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:6px;background:#071726eb;border-radius:14px;z-index:12;border:1px solid #ffffff50}
+#slots button{padding:0;width:min(5vw,54px);aspect-ratio:1;font-size:clamp(14px,2vw,26px);background:#25475e}
+#gameui #slots button.mealSet{position:relative;padding:0}
+.comboIcon,#market .stock .comboIcon{position:relative;display:inline-block;isolation:isolate;vertical-align:middle;width:1.64em;height:1.52em;margin:0;line-height:1;font-size:24px;pointer-events:none}
+.comboIcon b{position:absolute;display:grid;place-items:center;width:1.15em;height:1.15em;font:normal 1em/1 "Segoe UI Emoji","Apple Color Emoji",sans-serif}
+.comboIcon b:first-child{left:0;bottom:0;z-index:1;filter:drop-shadow(1px 1px 1px #0007)}
+.comboIcon b:last-child{left:.40em;top:.06em;transform:rotate(45deg)}
+#slots .comboIcon{font-size:clamp(12px,2.5vw,27px);transform:translateY(-5%)}
+#goodsList .comboIcon{margin-right:5px}
+#slots .mealSet sup{position:absolute;bottom:0;right:3px;letter-spacing:0;font-size:10px}
+#slots button:disabled{font:12px Arial;color:#92a8bc;background:#112637;pointer-events:none}
+#slots sup{font:bold 12px Arial;color:#afffea}
+#hint{bottom:calc(96px + min(5vw,54px));font-size:12px}
+#bar{top:auto;bottom:calc(36px + min(5vw,54px))}
+#bar button{height:47px;background:#08182bcc}
+#bar button:hover{background:#114343}
+#slots button:hover:not(:disabled){background:#137168}
+#goodsPanel.inside #result{font-size:14px}
+@media(max-width:950px){#bar{bottom:calc(36px + 6vw)}#hint{bottom:calc(96px + 6vw)}}
+#room{display:none}
+#goodsPanel.inside{--brand:#bc2229;--trim:#ffd350;width:min(860px,96vw);max-height:calc(100vh - 108px);top:calc(50% - 40px);padding:0 0 12px;z-index:11;border-radius:20px;box-shadow:0 0 0 100vmax #020a15cc;background:#102032;animation:enter .65s ease-out}
+#goodsPanel.gs{--brand:#0068aa;--trim:#63ffca}
+@keyframes enter{from{opacity:0;transform:translate(-50%,-50%) perspective(800px) translateZ(-950px)}}
+.inside #room{display:block;position:relative;height:clamp(160px,38vh,370px);overflow:hidden;background:linear-gradient(#463b31,#fff0cf 22%,#64574c);perspective:600px}
+#shelves{position:absolute;inset:20% 12% 5%;display:grid;grid-template-columns:repeat(12,1fr);background:#304254;border:8px solid #182332;filter:blur(1px)}
+#shelves span{display:grid;place-items:center;background:linear-gradient(#ffeccaaa,transparent);border-bottom:7px solid #eee5c9;font-size:min(4vh,3vw)}
+.mac #shelves span{background:#242022;border-color:#38322d}
+.wall{position:absolute;inset:0 80% 0 0;transform-origin:right;transform:rotateY(60deg);background:repeating-linear-gradient(90deg,#2226 0 3px,transparent 3px 32px),linear-gradient(#f9eddf 20%,var(--brand) 20% 35%,#bf9975 35%)}
+.wall.right{inset:0 0 0 80%;transform-origin:left;transform:rotateY(-60deg)}
+#clerk{position:absolute;height:82%;aspect-ratio:.85;bottom:2%;left:50%;transform:translateX(-50%);animation:nod 3s ease-in-out infinite}
+@keyframes nod{50%{bottom:3.4%}}
+.shirt,.head,#cap,.eyes,.smile{position:absolute}
+.shirt{inset:58% 0 0;background:linear-gradient(90deg,#0007,transparent 35%,#fff2 55%,#0006),var(--brand);border-radius:50% 50% 0 0;border-top:5px solid var(--trim)}
+.shirt i{position:absolute;right:20%;top:32%;background:white;color:#234;padding:2px;font:900 10px Arial}
+.head{inset:9% 19% 36%;border-radius:48%;background:radial-gradient(circle at 40% 42%,#ffe5c7 20%,#f4b588 60%,#92553e);box-shadow:0 -10px 0 5px #392922}
+#cap{inset:-12% -4% 65%;border-radius:80px 80px 12px 12px;border-bottom:6px solid var(--trim);background:linear-gradient(100deg,#fff3,#0004),var(--brand);display:grid;place-items:center;color:var(--trim);font:900 3vh Arial;box-shadow:0 5px 8px #4223}
+.eyes{inset:45% 27% 40%;border-inline:7px solid #36282a;border-radius:20%}
+.smile{inset:65% 36% 17%;border-bottom:4px solid #a4493c;border-radius:50%}
+#counter{position:absolute;inset:84% -5% 0;background:linear-gradient(#fff4de,#d4af84 48%,#513828 49%,#916340);transform:rotateX(45deg)}
+#hello{position:absolute;top:5%;left:5%;padding:10px 15px;background:#fff7e7;color:#233448;border-radius:16px 16px 0 16px;font-size:clamp(10px,1.3vw,15px)}
+#goodsPanel.inside header{padding:10px 5%;background:var(--brand)}
+.inside #panelName{color:var(--trim);font-size:20px}
+.inside #goodsList,.inside>p{margin:10px 5%}
+.inside>p:last-child{display:none}
+.inside #goodsList button{background:var(--trim);color:#142637}
+@media(max-width:950px){#slots{left:8px;transform:none}#slots button{width:6vw}#hint{font-size:11px}}
+
+.inside #room:before,.inside #room:after{content:"";position:absolute;inset:0 50% 0 0;background:linear-gradient(115deg,#fff7,transparent 48%,#fff4),#20405d55;border:6px solid #395363;animation:slideDoor .76s ease-in forwards;z-index:2}
+.inside #room:after{inset:0 0 0 50%;--slide:102%}
+@keyframes slideDoor{from{transform:translateX(0)}to{transform:translateX(var(--slide,-102%))}}
+@media(prefers-reduced-motion:reduce){#goodsPanel.inside,#clerk{animation:none}.inside #room:before,.inside #room:after{display:none}}
+
+#pauseBtn{position:fixed;bottom:76px;right:16px;z-index:31;color:#91ffe0;border-color:#80f5d088;box-shadow:0 3px 12px #0005}
+#pauseShade:not([hidden]){position:fixed;inset:0;z-index:30;background:#031022bf;display:grid;place-content:center;justify-items:center;gap:20px;font-size:30px;backdrop-filter:blur(3px)}
+#resumeBtn{font-size:17px;background:#80f5d0;color:#092033;padding:14px 36px}
+body.paused #goodsPanel{visibility:hidden}
+body.paused *{animation-play-state:paused!important}
+
+#checkout{display:none}
+#goodsPanel.gs #room{height:clamp(110px,23vh,225px)}
+.gs #cap{font-size:1.7vh}
+.gs #clerk{left:67%}
+.gs #shelves{filter:none;inset:4% 5% 8%}
+.gs #hello{top:30%}
+#goodsPanel.gs header{padding:5px 4%}
+#goodsPanel.gs #result{margin:5px 4%}
+#goodsPanel.gs #goodsList{display:grid;grid-template-columns:repeat(6,1fr);margin:0 4%;gap:7px 4px;background:#233a4c;border:6px solid #304965;border-radius:8px}
+#goodsPanel.gs #goodsList button{display:grid;justify-items:center;gap:2px;background:linear-gradient(#e1eef4,#fff);border:2px solid transparent;border-radius:4px;padding:4px 0;box-shadow:0 5px #9db3bf;color:#183550;font-size:13px}
+#goodsPanel.gs #goodsList button[aria-pressed=true]{background:#bcffec;border-color:#10cd9b;box-shadow:0 5px #079b81}
+.gs #goodsList i{font:normal clamp(18px,3.8vh,38px) 'Segoe UI Emoji';background:linear-gradient(90deg,#0003,transparent 25%,#ffffff30 65%,#0002),var(--pack);padding:2px 5px;border-radius:6px;border-block:2px solid #0002}
+.gs #goodsList button:nth-child(n+7):nth-child(-n+11) i{border-radius:24%;border-block-color:#b8c4cc}
+.gs #goodsList span{font:bold 13px 'Malgun Gothic';color:#006a67}
+.gs #checkout{display:flex;position:sticky;bottom:0;align-items:center;justify-content:space-between;background:#102032;padding:12px 4% 4px}
+.gs #benefit{color:#80f5d0;font-size:13px;margin-top:4px}
+#goodsPanel.gs #pay{background:#63ffca;color:#102032;padding:11px 20px}
+#pay:disabled{opacity:.55;cursor:default}
+@media(max-width:640px){#goodsPanel.gs #goodsList{grid-template-columns:repeat(3,1fr)}}
+</style>
+<canvas class=screen id=world></canvas><canvas class=screen id=scene></canvas>
+<section id=gameui hidden><div class=panel id=stats><header><canvas id="portrait" width="144" height="144"></canvas><strong id="hero-name"></strong><span id="restStatus" style="color:#a2ffcf;font-size:12px" hidden>+ 체력 회복 중</span></header>
+<label style="--base:#1cbd8b;--tone:#88ffcd"><span>체력</span><progress id="hp" max="100" value="100"></progress><output id="hp-number"></output></label>
+<label style="--base:#388de9;--tone:#94eaff"><span>스피드</span><progress id="speed" max="7" value="0"></progress><output id="speed-number"></output></label>
+<label style="--base:#a074f4;--tone:#ebcbff"><span>기술력</span><progress id="skill" max="100" value="100"></progress><output id="skill-number"></output></label>
+<label style="--base:#ee9636;--tone:#ffdd92"><span>방어력</span><progress id="defense" max="100" value="30"></progress><output id="defense-number"></output></label>
+<div id=money></div><div id=buffs></div></div>
+<div class=panel id=info><button id="travel" style="pointer-events:auto;padding:4px 8px;color:#91ffe0">스테이지 선택 ▾</button><br><b id="locationName">도시</b>　<span id=online></span><canvas id=minimap width=440 height=172></canvas><button id=soundBtn style="pointer-events:auto;padding:4px 8px">소리 켜짐</button>　<span id=items></span>　<button id=bagBtn>B 보관함</button></div>
+<div id=rewards><div><span id=level></span> · 경험치<strong id=xp-number>0</strong></div><div>수집 코인<strong id=coin-number>0</strong></div></div>
+<button id=pauseBtn type=button aria-pressed=false>Ⅱ　일시 정지</button>
+<div id=pauseShade hidden><strong>일시 정지</strong><button id=resumeBtn>▶　계속하기</button></div>
+<div id=slots aria-label="보관함"></div><div id=hint class=panel></div><div id=bar></div></section>
+<section class=panel 
+id=goodsPanel hidden>
+<div id=room>
+ <div id=shelves></div><div class=wall></div><div class="wall right"></div>
+ <div id=clerk>
+  <div class=shirt><i>STAFF</i></div>
+  <div class=head><div id=cap></div><div class=eyes></div><div class=smile></div></div>
+ </div>
+ <div id=counter></div>
+ <div id=hello>어서 오세요! 무엇을 드릴까요?</div>
+</div><header><b id=panelName></b><button id=storageLink hidden>보관함 열기</button><button id=closePanel>닫기 · Esc</button></header><p id=result></p><div id=goodsList></div><div id=checkout><div><strong id=selection></strong><div id=benefit></div></div><button id=pay></button></div><p>강화 효과는 사용 후 60초간 지속됩니다.<br>같은 능력치는 중복 강화되지 않습니다.</p></section>
+<div id=start><small>01　/　02</small><h1>PASI</h1><h2>출전할 캐릭터를 선택하세요</h2><div id=cards></div>
+<p>클릭 / WASD 이동　 더블클릭 / Shift 달리기　 숫자열·키패드 1–8 공격　 F 시설　 B 보관함　 R 구급약</p><div id=error></div></div>
+<style>
+#account{position:fixed;inset:0;z-index:100;background:linear-gradient(115deg,#061320f7,#13333cee);overflow:auto;padding:3vh 14px;display:grid;align-items:center}
+#account[hidden],#start{display:none}
+#account form{margin:auto;width:min(100%,420px);background:#091725ef;padding:24px 30px;border:1px solid #395466;border-radius:18px}
+#account h1{font-size:48px;letter-spacing:-3px}
+#account label{display:block;margin:10px 0;color:#b9d2de}
+#account input,#account select{margin-top:5px;width:100%;background:#142c3c;color:white;border:1px solid #406072;border-radius:7px;padding:10px;font:inherit;color-scheme:dark}
+#account button{width:100%;transform:none}
+#account button[type=submit]{background:#74f2ce;color:#06252b}
+#account p{font-size:13px;color:#adbfca;line-height:1.6}
+#account #feedback{color:#ffb79d}
+#logout{position:fixed;right:16px;bottom:16px;z-index:10}
+
+#checkout{display:none}
+#goodsPanel.gs #room{height:clamp(110px,23vh,225px)}
+.gs #cap{font-size:1.7vh}
+.gs #clerk{left:67%}
+.gs #shelves{filter:none;inset:4% 5% 8%}
+.gs #hello{top:30%}
+#goodsPanel.gs header{padding:5px 4%}
+#goodsPanel.gs #result{margin:5px 4%}
+#goodsPanel.gs #goodsList{display:grid;grid-template-columns:repeat(6,1fr);margin:0 4%;gap:7px 4px;background:#233a4c;border:6px solid #304965;border-radius:8px}
+#goodsPanel.gs #goodsList button{display:grid;justify-items:center;gap:2px;background:linear-gradient(#e1eef4,#fff);border:2px solid transparent;border-radius:4px;padding:4px 0;box-shadow:0 5px #9db3bf;color:#183550;font-size:13px}
+#goodsPanel.gs #goodsList button[aria-pressed=true]{background:#bcffec;border-color:#10cd9b;box-shadow:0 5px #079b81}
+.gs #goodsList i{font:normal clamp(18px,3.8vh,38px) 'Segoe UI Emoji';background:linear-gradient(90deg,#0003,transparent 25%,#ffffff30 65%,#0002),var(--pack);padding:2px 5px;border-radius:6px;border-block:2px solid #0002}
+.gs #goodsList button:nth-child(n+7):nth-child(-n+11) i{border-radius:24%;border-block-color:#b8c4cc}
+.gs #goodsList span{font:bold 13px 'Malgun Gothic';color:#006a67}
+.gs #checkout{display:flex;position:sticky;bottom:0;align-items:center;justify-content:space-between;background:#102032;padding:12px 4% 4px}
+.gs #benefit{color:#80f5d0;font-size:13px;margin-top:4px}
+#goodsPanel.gs #pay{background:#63ffca;color:#102032;padding:11px 20px}
+#pay:disabled{opacity:.55;cursor:default}
+@media(max-width:640px){#goodsPanel.gs #goodsList{grid-template-columns:repeat(3,1fr)}}
+@media(max-height:680px),(max-width:640px){
+ #goodsPanel.gs #room{display:none}
+ #goodsPanel.gs{top:50%;max-height:96vh}
+ #goodsPanel.gs #goodsList button{padding:2px;font-size:12px}
+}
+#goodsPanel.gs #room{display:none}
+#goodsPanel.gs header{padding:12px 4%}
+#goodsPanel.gs #result{margin:10px 4%}
+#goodsPanel.gs #goodsList button{min-width:0;padding:8px 1px}
+#goodsPanel.gs #goodsList i{font-size:clamp(22px,5vh,42px)}
+#goodsPanel.gs #goodsList strong{font-size:clamp(12px,1.5vw,16px)}
+#goodsPanel.gs #goodsList span{font-size:12px}
+#goodsPanel.gs #checkout{gap:10px}
+#goodsPanel.gs #pay{flex-shrink:0}
+#goodsPanel #storageLink{background:#63ffca;color:#102032;margin-left:auto}
+#storageLink[hidden]{display:none}
+#goodsPanel header{flex-wrap:wrap}
+@media(max-height:680px),(max-width:640px){
+ #goodsPanel.gs #goodsList button{padding:2px 0}
+ #goodsPanel.gs #goodsList i{font-size:20px}
+ #goodsPanel.gs #pay{padding:8px}
+ #goodsPanel.gs #checkout{position:static}
+}
+</style>
+<div id=account><form id=memberForm>
+<small>파시 웹 계정</small><h1>PASI</h1>
+<h2 id=heading>로그인</h2>
+<div style="display:flex;align-items:end;gap:8px">
+<label style="flex:1;min-width:0">아이디<input name=login autocomplete=username required minlength=2 maxlength=24></label>
+<button type=button id=checkLogin hidden style="width:auto;margin-bottom:10px;padding:10px;color:#80f5d0">중복 확인</button>
+</div>
+<div id=loginStatus role=status></div>
+<label id=passwordRow><span id=passwordTitle>비밀번호</span><input name=password type=password autocomplete=current-password required minlength=8 maxlength=128 placeholder="8자 이상"></label>
+<label id=confirmRow style="display:none">비밀번호 확인<input name=confirmPassword type=password autocomplete=new-password required disabled maxlength=128 placeholder="비밀번호를 한 번 더 입력하세요"></label>
+<label id=nextRow hidden>새 비밀번호<input name=next type=password autocomplete=new-password required minlength=8 maxlength=128></label>
+<div id=details hidden>
+<label>이름<input name=name autocomplete=name required maxlength=40></label>
+<label>전화번호<input name=phone type=tel autocomplete=tel required placeholder="010-1234-5678"></label>
+<label>생년월일<input name=birth type=date autocomplete=bday required min=1900-01-01></label>
+<p>회원 정보는 이 PC에 저장됩니다.</p>
+</div>
+<p>만 19세 미만은 한국 시간 밤 10시부터 다음 날 오전 6시까지 게임을 이용할 수 없습니다.</p>
+<p id=feedback role=alert></p>
+<button type=submit id=enter>로그인</button><button type=button id=switchMode>회원가입</button>
+<div id=helpButtons style="margin-top:10px"><button type=button id=changePass>비밀번호 변경</button><button type=button id=requestPass>임시 비밀번호 요청</button></div>
+
+</form></div>
+<button id=logout hidden>로그아웃</button>
+<button id=switchHero hidden style="position:fixed;right:116px;bottom:16px;z-index:10;color:#80f5d0">캐릭터 변경</button>
+<script src=map.js></script><script src=district.js></script><script src=common.js></script>
+<script src=0.js></script><script src=1.js></script><script src=2.js></script><script src=3.js></script><script src=mouse.js></script><script src=foe.js></script><script src=stats.js></script><script src=scale.js></script><script src=effects.js></script><script src=store.js></script><style>
+#travelDialog{margin:auto;color:#f5fbff;background:#0a1b29;border:1px solid #5f8094;border-radius:20px;padding:clamp(15px,3vw,32px);width:min(96vw,1000px);max-height:92dvh;overflow:auto;overscroll-behavior:contain}
+#travelDialog::backdrop{background:#06131bef;backdrop-filter:blur(8px)}
+#travelDialog header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:18px}
+#travelDialog h2{font-size:clamp(21px,3vw,32px);margin:6px 0}
+#travelDialog #chosen{color:#b6cddd;font-size:14px}
+#stageList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+#stageList button{display:flex;flex-direction:column;align-items:stretch;overflow:hidden;border-radius:14px;text-align:left;padding:0;background:#10293b;transition:transform .15s}
+#stageList button:hover,#stageList button:focus-visible{border-color:#7ef8dc}
+#stageList button:disabled{transform:none;opacity:.72;cursor:default}
+#stageList .cover{height:clamp(126px,24vh,237px);background-position:center;background-size:cover;padding:16px}
+#stageList .cover b{display:inline-block;border-radius:6px;padding:7px 10px;letter-spacing:1px;background:#061621e8}
+#stageList strong{font-size:23px;padding:16px 18px 0}
+#stageList p{flex:1;line-height:1.65;margin:9px 18px 14px;color:#d6e4ed;font-weight:500;word-break:keep-all}
+#stageList footer{display:flex;justify-content:space-between;align-items:center;gap:6px;border-top:1px solid #ffffff1f;margin:0 18px;padding:15px 0;color:#a1bcca;font-size:13px}
+#stageList em{font:bold 15px system-ui;color:#76f7cf}
+#stageBack{color:#a7f7e4}
+#start{overflow:auto}
+@media(max-width:600px){#cards{display:grid;grid-template-columns:repeat(2,1fr);margin:auto}#cards button{width:38vw;font-size:16px;padding:5px}#cards canvas{object-fit:contain;height:22vh}#start p{font-size:11px}#start h1{font-size:44px}}
+</style>
+<dialog id="travelDialog" aria-labelledby="stageTitle"><header><div><small id="stageStep"></small><h2 id="stageTitle">스테이지 선택</h2><div id="chosen"></div></div><button id="stageBack">캐릭터 다시 선택</button></header><div id="stageList"></div></dialog>
+<script src=stages.js></script>
+<output style="position:fixed;bottom:6px;right:8px;z-index:99999;background:#102638df;color:#afffe3;font-size:12px;padding:5px 9px;border-radius:8px;pointer-events:none" id=cloudStatus></output><script src=paci.js></script><script>document.getElementById('feedback').textContent='로그인할 수 있습니다. 게임 리소스 배포가 끝나면 새로고침해 주세요.';const actualRequest=window.paciRequest;window.paciRequest=async(...args)=>{const r=await actualRequest(...args);if(['/login','/signup'].includes(args[0])){const data=await r.clone().json();if(data.token){document.getElementById('memberForm').reset();document.getElementById('memberForm').innerHTML='<h1>PASI</h1><h2>로그인 완료</h2><p>저장된 캐릭터 '+data.characters.length+'개를 확인했습니다.</p><p>게임 리소스 배포 중입니다. 잠시 후 새로고침해 주세요.</p><button type="button" onclick="location.reload()">새로고침</button>';return new Promise(()=>{})}}return r}</script><script src=play.js></script></html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+<style>
+@media (orientation:portrait) and (max-width:700px){
+ body::after{content:"휴대폰을 가로로 돌리면 플레이하기 편해요";position:fixed;bottom:5px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#071929ef;color:#90ffe2;padding:8px;border-radius:10px;font-size:12px;pointer-events:none;z-index:99}
+}
+@media (orientation:landscape) and (max-height:540px){
+ #stats,#info{top:5px;padding:7px;zoom:.67;max-width:none}
+ #stats{left:8px;width:235px}
+ #info{right:8px}
+ #minimap{height:48px;width:185px}
+ #rewards{top:5px;zoom:.7}
+ #bar,#slots{top:auto;bottom:5px;display:grid;grid-template-columns:repeat(4,1fr);gap:3px;width:31vw;transform:none;padding:3px}
+ #bar{left:auto;right:max(6px,env(safe-area-inset-right))}
+ #slots{left:max(6px,env(safe-area-inset-left))}
+ #gameui #bar button,#gameui #slots button{width:100%;height:clamp(34px,10vh,46px);padding:1px;font-size:12px;touch-action:manipulation}
+ #hint{pointer-events:auto;bottom:6px;max-width:33vw;white-space:normal;text-align:center;padding:4px;font-size:10px}
+ #pauseBtn{bottom:48px;right:50%;transform:translateX(50%);padding:6px;font-size:12px}
+ #account,#start{overflow:auto}
+ #start{zoom:.65}
+ #memberForm{max-height:94dvh;overflow:auto}
+}
+</style>

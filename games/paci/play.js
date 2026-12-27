@@ -28,7 +28,7 @@ function showStages(i){
     try{
      const build=await (await window.paciRequest('/port-layout',{cache:'no-store'})).text()
      if(build!=='PASI-12'){
-      $('chosen').textContent='새 스테이지 이용 전 기존 서버 창과 게임 탭을 닫고 파시 실행.exe를 다시 실행하세요.'
+      $('chosen').textContent='웹 게임이 업데이트되었습니다. 페이지를 새로고침하세요.'
       return
      }
     }catch{$('chosen').textContent='게임 서버 연결을 확인하세요.';return}
@@ -178,7 +178,7 @@ async function sync(){
   $('switchHero').hidden=!canSwitch
   $('start').style.display='none';$('gameui').hidden=false
   updateStats()
-  if(inPort(me.x)&&state.portLayout!==4)$('hint').textContent='이전 항구 서버입니다. 게임 탭과 서버 창을 닫고 파시 실행.exe를 다시 실행하세요.'
+  if(inPort(me.x)&&state.portLayout!==4)$('hint').textContent='웹 게임이 업데이트되었습니다. 페이지를 새로고침하세요.'
   Array.from($('bar').children).forEach((b,i)=>b.classList.toggle('on',me.time>0&&me.a===i))
  }catch(e){$('error').textContent=$('hint').textContent='서버 연결 재시도 중…'}
  setTimeout(sync,18)

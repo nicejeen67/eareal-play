@@ -1,0 +1,2 @@
+<div><strong id="hero-name"></strong><span><label for="hp">체력</label> <span id="hp-number"></span></span></div>
+   <progress id="hp" max="100" value="100"></progress>
