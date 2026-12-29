@@ -67,13 +67,29 @@ video:not([src]){display:none}
 .genre{display:flex;align-items:center;gap:14px;margin:0 0 18px;font-size:clamp(20px,2vw,24px);letter-spacing:-.5px;color:#c2fc69}
 .genre::after{content:"";flex:1;height:1px;background:#353b49}
 section+.genre{margin-top:clamp(36px,5vw,56px);color:#79edff}
+main [hidden]{display:none!important}
+.catalog-tools,#genres{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.catalog-tools{justify-content:space-between;margin-bottom:30px;gap:16px}
+#genres a,#game-search{box-sizing:border-box;color:inherit;background:#191c25;border:1px solid #373e50;border-radius:12px;padding:10px 16px;line-height:1.5;font-family:inherit;font-size:14px;min-height:44px}
+#genres a{display:inline-flex;align-items:center;gap:10px;text-decoration:none;font-weight:700}
+#genres b{color:#c2fc69}
+#genres a:hover,#genres a:focus-visible,#game-search:focus{border-color:#c2fc69}
+#game-search{width:min(100%,280px);font-size:16px}
+#game-search::placeholder{color:#adb4c6}
+.genre{scroll-margin-top:24px}
+@media(max-width:620px){#game-search{width:100%}#genres a{padding-inline:12px}}
 </style>
 <header><nav>
 <div class="brand"><svg viewBox="0 0 36 30" aria-hidden="true"><path stroke-width="3" d="M12 5h12q6 0 8 10l2 8q-1 7-9-2H11q-8 9-9 2l2-8Q6 5 12 5Z"/><path d="M9 13h6m-3-3v6m11-1h.3m3-4h.3" stroke-width="2.6"/></svg>PLAYDECK</div>
 <button onclick="document.querySelector('dialog[aria-labelledby=help]').showModal()"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3l-1 1v1m0 3h.01"/></svg>실행 안내</button>
 </nav></header>
 <main>
-<div class="bar"><h1>게임 라이브러리</h1><span>전체 <b>6</b>개</span></div>
+<div class="bar"><h1>게임 라이브러리</h1><span>전체 <b id="game-total">6</b>개</span></div>
+<div class="catalog-tools" hidden>
+  <div id="genres" role="navigation" aria-label="장르 바로가기"></div>
+  <input type="search" id="game-search" aria-label="게임 이름 검색" placeholder="게임 이름 검색">
+</div>
+<p id="no-results" role="status" hidden>일치하는 게임이 없습니다. 다른 이름으로 검색해 보세요.</p>
 <h2 class="genre" id="mmorpg">MMORPG</h2>
 <section aria-labelledby="mmorpg">
 <div class="card"><a href="https://nicejeen67.github.io/T-27/">
@@ -148,6 +164,45 @@ section+.genre{margin-top:clamp(36px,5vw,56px);color:#79edff}
 <video controls playsinline preload="none"></video>
 <p role="status" hidden></p>
 </dialog>
+<script>
+{
+  const tools = document.querySelector('.catalog-tools');
+  const search = document.getElementById('game-search');
+  const normalize = value => value.toLowerCase().replace(/[\s-]+/g, '');
+  const groups = Array.from(document.querySelectorAll('main .genre'), heading => {
+    const section = heading.nextElementSibling;
+    const link = document.createElement('a');
+    link.href = '#' + heading.id;
+    const count = document.createElement('b');
+    link.append(heading.textContent, count);
+    document.getElementById('genres').append(link);
+    const games = Array.from(section.querySelectorAll('.card'), card => ({
+      card, name: normalize(Array.from(card.querySelectorAll('h2,small'), el => el.textContent).join(' '))
+    }));
+    return {heading, section, link, count, games};
+  });
+  function filterGames() {
+    const query = normalize(search.value);
+    let total = 0;
+    for (const group of groups) {
+      let visible = 0;
+      for (const game of group.games) {
+        game.card.hidden = !game.name.includes(query);
+        if (!game.card.hidden) visible++;
+      }
+      group.heading.hidden = group.section.hidden = group.link.hidden = !visible;
+      group.count.textContent = visible;
+      total += visible;
+    }
+    document.getElementById('genres').hidden = !total;
+    document.getElementById('no-results').hidden = !!total;
+  }
+  document.getElementById('game-total').textContent = groups.reduce((n,g) => n + g.games.length, 0);
+  search.addEventListener('input', filterGames);
+  filterGames();
+  tools.hidden = false;
+}
+</script>
 <script>
 const preview = document.querySelector('#preview');
 const player = preview.querySelector('video');
