@@ -128,7 +128,7 @@ async function api(path,data){
     }
     return value;
 }
-let me=null,selected=null,player=null,isBattle=false,game=null,busy=false,loginMode=true;
+let me=null,selected=null,player=null,isBattle=false,game=null,busy=false;
 const field=$('field'),ctx=field.getContext('2d');
 let viewWidth=field.width,viewHeight=field.height;
 // Scale the world once, keeping movement, hit boxes and HUD in their own units.
@@ -242,13 +242,6 @@ function closeDialogs(){
     for(const id of ['sale-panel','ally-panel','inventory-panel','armory-panel','shop-panel','portal-panel','guide-panel','travel-panel'])if($(id).open)$(id).close();
 }
 function menuOpen(){return !!$('life-panel')?.open||['sale-panel','ally-panel','inventory-panel','armory-panel','shop-panel','portal-panel','guide-panel','travel-panel'].some(id=>$(id).open);}
-function authMode(log){
-    loginMode=log;
-    $('login').hidden=!log;$('signup').hidden=log;
-    $('show-login').classList.toggle('primary',log);
-    $('show-signup').classList.toggle('primary',!log);
-    notice('auth-status');
-}
 const basicTestForm=new Set();
 function testerForm(stage,id=selected){return me?.testTravel===true&&stage===1&&!basicTestForm.has(id);}
 const testStage=$('test-stage');
@@ -389,16 +382,10 @@ function sessionError(error){
     return true;
 }
 function returnToLogin(message){
-    const login=$('login'),account=me?.id??login.elements.namedItem('id').value;
     me=null;game=null;player=null;selected=null;
-    history.replaceState(null,'','./?login=1');
-    login.reset();
-    login.elements.namedItem('id').value=account;
-    login.elements.namedItem('password').type='password';
-    screen('auth');authMode(true);notice('auth-status',message);
-    login.elements.namedItem(account?'password':'id').focus();
+    location.replace('./games/index.html#login-eareal');
 }
-async function leaveGame(logout){
+async function leaveGame(exitToMain){
     const g=game,playing=isBattle;
     if(g?.leaving)return;
     if(g)g.leaving=true;
@@ -410,9 +397,9 @@ async function leaveGame(logout){
             if(game!==g)return;
             if(g.fighting||busy||!await saveProgress(true))throw Error('진행 저장을 확인하지 못했습니다. 다시 시도해 주세요.');
         }
-        if(logout){
-            await api('/logout',{});
-            returnToLogin('저장 후 로그아웃했습니다. 다시 로그인할 수 있습니다.');
+        if(exitToMain){
+            location.replace('./games/index.html');
+            return;
         }else{
             await refreshAccount();
             game=null;player=null;
@@ -424,57 +411,7 @@ async function leaveGame(logout){
         notice($('guide-panel').open?'exit-status':playing?'battle-status':g?'ready-status':'lobby-status',e.message);
     }finally{if(g)g.leaving=false;}
 }
-$('logout').onclick=()=>leaveGame(true);
-$('show-login-password').onchange=event=>{
-    $('login').elements.namedItem('password').type=event.target.checked?'text':'password';
-};
-$('login').addEventListener('submit',async event=>{
-    event.preventDefault();
-    const form=event.target,submit=form.querySelector('button[type="submit"]');
-    if(submit.disabled)return;
-    submit.disabled=true;
-    notice('auth-status','로그인 중입니다.');
-    try{
-        const data=Object.fromEntries(new FormData(form));
-        data.id=data.id.trim().toLowerCase();
-        await api('/login',data);
-        form.reset();form.elements.namedItem('password').type='password';
-        history.replaceState(null,'','./');
-        await refreshAccount(true);
-    }catch(e){notice('auth-status',e.message);}
-    finally{submit.disabled=false;}
-});
-$('signup').addEventListener('submit',async event=>{
-    event.preventDefault();
-    const submit=event.target.querySelector('button[type="submit"]');
-    if(submit.disabled)return;
-    const fields=new FormData(event.target);
-    if(fields.get('password')!==fields.get('confirmation')){
-        notice('auth-status','비밀번호와 비밀번호 확인이 일치하지 않습니다.');
-        event.target.elements.namedItem('confirmation').focus();
-        return;
-    }
-    fields.delete('confirmation');
-    submit.disabled=true;
-    notice('auth-status','가입 신청을 보내는 중입니다.');
-    try{
-        const data=Object.fromEntries(fields);
-        data.role='assault';data.birth=Number(data.birth);
-        for(const field of ['phone','email'])data[field]=data[field].trim();
-        const result=await api('/register',data);
-        history.replaceState(null,'',result.signedIn?'./':'./?login=1');
-        event.target.reset();authMode(true);
-        if(result.signedIn){
-            await refreshAccount(true);
-        }else notice('auth-status',result.message??'가입이 완료되었습니다. 로그인해 주세요.');
-    }catch(e){notice('auth-status',e.message);}
-    finally{submit.disabled=false;}
-});
-$('signup').addEventListener('invalid',event=>{
-    const field=event.target;
-    if(field.name==='role')notice('signup-detail','플레이어를 한 명 선택하세요.');
-    else if(field.name==='id')notice('auth-status','아이디는 영문 소문자·숫자·밑줄 3~24자로 입력하세요.');
-},true);
+for(const id of ['exit-main','ready-exit','battle-exit','lobby-exit'])$(id).onclick=()=>leaveGame(true);
 $('show-password').onclick=()=>passwordPanel(false);
 $('cancel-password').onclick=()=>lobby();
 $('password-form').addEventListener('submit',async event=>{
@@ -4693,11 +4630,12 @@ setInterval(async()=>{
 
 document.documentElement.classList.add('auth-ready');
 requestAnimationFrame(tick);
-const entry=new URLSearchParams(location.search);
-if(entry.get('signup')==='1'){
-    screen('auth');authMode(false);
-}else if(entry.get('login')==='1'){
-    screen('auth');authMode(true);
+if(!sessionStorage.getItem('eareal.edge.player')){
+    location.replace('./games/index.html'+(new URLSearchParams(location.search).get('signup')==='1'?'#signup-eareal':'#login-eareal'));
 }else{
-    try{await refreshAccount(true);}catch{screen('auth');authMode(loginMode);}
+    history.replaceState(null,'','./');
+    try{await refreshAccount(false)}
+    catch(e){
+        if(!sessionError(e))notice('entry-message','게임 정보를 불러오지 못했습니다. 새로고침하거나 게임 목록으로 돌아가 주세요.');
+    }
 }

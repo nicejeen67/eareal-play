@@ -554,6 +554,13 @@ async function issue(reset,seq){
 }
 o('give').onclick=()=>operate(seq=>issue(false,seq));
 o('reset').onclick=()=>operate(seq=>issue(true,seq));
-lock(false);restore();
+lock(false);
+if(['#login-eareal','#signup-eareal'].includes(location.hash)){
+ const signup=location.hash==='#signup-eareal';
+ history.replaceState(null,'',location.pathname+location.search);
+ render(null);
+ waiting=new URL('../',location.href).href;
+ mode(signup);
+}else restore();
 </script>
 </html>
