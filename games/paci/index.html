@@ -411,8 +411,10 @@ html[data-phone] #cloudStatus{top:calc(var(--top) + 71px);font-size:9px!importan
 </style>
 <script>
 (()=>{
- const phone=navigator.userAgentData?.mobile ?? /iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent)
- if(!phone && !(navigator.maxTouchPoints && matchMedia('(pointer:coarse)').matches && Math.min(screen.width,screen.height)<=600) && new URLSearchParams(location.search).get('mobile')!=='1')return
+ const agent=navigator.userAgent
+ const phone=navigator.userAgentData?.mobile || /Android|iPhone|iPod|iPad|Windows Phone/i.test(agent)
+ const touchDevice=!/Windows NT|CrOS/.test(agent) && (navigator.maxTouchPoints>0 || matchMedia('(pointer:coarse)').matches)
+ if(!phone && !touchDevice && new URLSearchParams(location.search).get('mobile')!=='1')return
  document.documentElement.dataset.phone='true'
  const get=id=>document.getElementById(id)
  get('classicLayout').media='not all'
