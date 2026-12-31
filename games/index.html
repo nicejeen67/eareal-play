@@ -354,6 +354,90 @@ preview.onclose = () => {
   player.load();
 };
 </script>
+<!-- PLAYDECK membership notice -->
+<style>
+html:has(#deck-news[open]){overflow:hidden}
+#deck-news{--lime:#c2fc69;position:fixed;inset:0;margin:auto;width:min(464px,calc(100vw - 28px));max-width:none;max-height:92vh;max-height:92dvh;overflow:auto;overscroll-behavior:contain;padding:0;color:#f8fafc;background:#171a22;border:1px solid #484d58;border-radius:24px;box-shadow:0 28px 100px #000a;color-scheme:dark}
+#deck-news::backdrop{background:rgb(4 7 14/.79);backdrop-filter:blur(7px)}
+#deck-news[open]{animation:deck-arrive .23s ease-out}
+@keyframes deck-arrive{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){#deck-news[open]{animation:none}}
+#deck-news .news-art{display:block;width:100%;height:auto;stroke:none;fill:none;background:#222632}
+#deck-news .news-content{padding:0 30px 25px}
+#deck-news h2{font-size:clamp(24px,6.4vw,32px);letter-spacing:-1.6px;line-height:1.32;margin:0 0 14px}
+#deck-news h2 em{font-style:normal;color:var(--lime)}
+#deck-news p{margin:0;color:#d0d5df;font-size:16px;line-height:1.72;letter-spacing:-.4px}
+#deck-news .news-call{display:flex;gap:14px;align-items:center;text-decoration:none;margin:20px 0;padding:14px 16px;border:1px solid #3c434e;border-radius:15px;background:#222731;color:white}
+#deck-news .news-call:hover{border-color:var(--lime);background:#282e37}
+#deck-news .news-phone{display:grid;place-items:center;background:#344133;border-radius:50%;width:43px;height:43px;color:var(--lime);flex:none}
+#deck-news .news-call span span{display:block;font-size:13px;line-height:1.55;color:#c9cfdc;letter-spacing:-.4px}
+#deck-news .news-call b{display:block;font:700 23px/1.3 Arial,sans-serif;letter-spacing:.35px;margin-top:3px}
+#deck-news .news-call>svg{margin-left:auto;width:17px;color:#9fa9b9;flex:none}
+#deck-news form{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #303640;padding-top:18px}
+#deck-news label{cursor:pointer;display:flex;align-items:center;gap:8px;color:#c1c7d4;font-size:14px;min-height:44px}
+#deck-news input{width:18px;height:18px;accent-color:var(--lime);cursor:pointer;margin:0}
+#deck-news button{background:var(--lime);color:#101610;padding:13px 20px;min-width:42%;border-radius:12px;margin:0;justify-content:center;font-weight:800;font-size:16px;line-height:1.4;min-height:48px}
+#deck-news button:hover{background:#d5ff98}
+#deck-news :focus-visible{outline:2px solid white;outline-offset:3px}
+@media(max-width:440px){#deck-news .news-content{padding:0 20px 20px}#deck-news p{font-size:15px}#deck-news .news-call{padding:12px;gap:10px}#deck-news .news-call b{font-size:21px}#deck-news .news-call>svg{display:none}#deck-news label{font-size:13px}#deck-news button{min-width:38%}}
+@media(max-width:350px){#deck-news form{flex-direction:column;gap:4px;padding-top:6px}#deck-news button{width:100%}#deck-news .news-phone{display:none}}
+@media(max-height:520px){#deck-news .news-art{height:80px;object-fit:contain}}
+</style>
+<dialog id="deck-news" aria-labelledby="deck-news-title" aria-describedby="deck-news-body">
+<svg class="news-art" viewBox="0 0 464 166" aria-hidden="true" focusable="false">
+<defs>
+<linearGradient id="dn-bg" x2="0" y2="1"><stop stop-color="#263747"/><stop offset="1" stop-color="#171a22"/></linearGradient>
+<linearGradient id="dn-pass" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#e2ff9c"/><stop offset="1" stop-color="#a3ef46"/></linearGradient>
+<pattern id="dn-dots" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1" fill="#a7c9fb" opacity=".2"/></pattern>
+<linearGradient id="dn-fade" x2="0" y2="1"><stop stop-color="#171a22" stop-opacity="0"/><stop offset="1" stop-color="#171a22"/></linearGradient>
+<path id="dn-glint" d="M0-10 2-2 10 0 2 2 0 10-2 2-10 0-2-2Z"/>
+</defs>
+<path fill="url(#dn-bg)" d="M0 0h464v166H0z"/><path fill="url(#dn-dots)" d="M0 0h464v166H0z"/>
+<g stroke="#90bce7" opacity=".32" stroke-dasharray="4 6" stroke-width="1.5"><path d="M-10 115h116q15 0 15-15V87h212q17 0 17-17V49h125"/><path d="M-4 89h64q12 0 12-12V66h80M296 125h78q12 0 12-12V92h88"/></g>
+<text x="29" y="30" fill="#d6e6f7" font-family="Arial,sans-serif" font-size="12" font-weight="800" letter-spacing="2">PLAYDECK</text>
+<g transform="translate(236 83) rotate(11)"><rect x="-68" y="-41" width="142" height="86" rx="13" fill="#7387e4"/><rect x="-68" y="-45" width="142" height="85" rx="12" fill="#a9b9ff"/></g>
+<g transform="translate(221 82) rotate(-10)">
+<rect x="-73" y="-40" width="146" height="88" rx="13" fill="#579337"/>
+<rect x="-73" y="-45" width="146" height="88" rx="13" fill="url(#dn-pass)"/>
+<rect x="-60" y="-26" width="49" height="51" rx="10" fill="#1b3027"/>
+<g fill="#cbff7e"><circle cx="-35.5" cy="-9" r="8"/><path d="M-50 14q0-15 14.5-15T-21 14Z"/></g>
+<text x="0" y="-9" fill="#233d28" font-family="Arial,sans-serif" font-size="11" font-weight="900" letter-spacing="1">ONE ID</text>
+<path d="M2 2h52M2 12h32" stroke="#427337" stroke-width="4"/>
+</g>
+<g transform="translate(295 111) rotate(12)">
+<path d="M-41 17Q-45 8-34-17Q-30-28-17-24L-9-21H9L17-24Q30-28 34-17Q45 8 41 17Q35 29 24 20L14 10H-14L-24 20Q-35 29-41 17" fill="#667599" stroke="#10182b" stroke-width="4"/>
+<path d="M-41 11Q-42 3-34-20Q-30-30-17-27L-9-24H9L17-27Q30-30 34-20Q42 3 41 11Q36 23 24 14L14 4H-14L-24 14Q-36 23-41 11" fill="#e9efff" stroke="#172235" stroke-width="2.5"/>
+<path d="M-28-9h15m-7.5-7.5v15" stroke="#1a2237" stroke-width="5"/>
+<circle cx="17" cy="-6" r="4.3" fill="#774ffe"/><circle cx="26" cy="-14" r="4.3" fill="#fc608f"/>
+</g>
+<g fill="#d2ff7c"><use href="#dn-glint" x="126" y="60"/><use href="#dn-glint" x="353" y="100"/></g>
+<g fill="#aebbff"><use href="#dn-glint" x="307" y="26"/><use href="#dn-glint" x="101" y="124"/></g>
+<path fill="url(#dn-fade)" d="M0 134h464v32H0z"/>
+</svg>
+<div class="news-content">
+<h2 id="deck-news-title"><em>하나의 아이디</em>로<br>모든 게임을 즐기세요</h2>
+<p id="deck-news-body">PLAYDECK 로그인을 하나로 통합했습니다. 기존 게임에서 사용하던 아이디로 로그인하면 모든 게임을 이용하실 수 있습니다.</p>
+<a class="news-call" href="tel:01023862818" aria-label="로그인 문의 010-2386-2818로 전화하기">
+<span class="news-phone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H4a2 2 0 0 0-2 2c1 9 8 16 17 17a2 2 0 0 0 2-2v-3l-5-2-2 2c-3-1-6-4-7-7l2-2-2-5Z"/></svg></span>
+<span><span>로그인이 안 되면 전화해 주세요.</span><b>010-2386-2818</b></span>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg>
+</a>
+<form method="dialog"><label><input type="checkbox" id="deck-snooze">오늘 하루 보지 않기</label><button type="submit" autofocus>닫기</button></form>
+</div></dialog>
+<script>
+(()=>{
+ const popup=document.getElementById('deck-news'),snooze=document.getElementById('deck-snooze');
+ const key='playdeck.notice.unified.v1',today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
+ if(/^#(?:login-|signup-)/.test(location.hash))return;
+ try{if(localStorage.getItem(key)===today())return}catch{}
+ popup.addEventListener('close',()=>{
+   if(snooze.checked)try{localStorage.setItem(key,today())}catch{}
+ });
+ popup.showModal();
+})();
+</script>
+<!-- End PLAYDECK membership notice -->
+
 <script type="module">
 import {edgeFetch} from '../client.js?v=field1';
 const by=id=>document.getElementById('pd-'+id),box=by('dialog'),form=by('form'),fields=form.elements;
@@ -415,6 +499,34 @@ by('switch').onclick=()=>mode(!joining);
 by('close').onclick=()=>box.close();
 box.oncancel=e=>{if(busy)e.preventDefault()};
 box.onclose=()=>{form.reset();waiting=null;message('')};
+function reserveGame(){
+ const child=window.open('about:blank','_blank');
+ if(!child)return null;
+ try{
+  child.opener=null;
+  child.document.title='PLAYDECK · 게임 준비';
+  child.document.documentElement.lang='ko';
+  child.document.body.style.cssText='margin:0;display:grid;place-items:center;min-height:100vh;background:#10131b;color:#c2fc69;font:600 18px system-ui';
+  child.document.body.textContent='게임을 준비하고 있습니다…';
+  return child;
+ }catch{child.close();return null}
+}
+function launchGame(child,url){
+ if(!child||child.closed){
+  by('note').hidden=false;
+  by('note').textContent='브라우저에서 이 사이트의 팝업을 허용한 뒤 게임 시작을 다시 눌러 주세요.';
+  return;
+ }
+ const game=new URL(url,location.href);
+ if(child.location.href!=='about:blank')return;
+ if(game.origin===location.origin){
+  const session=sessionStorage.getItem(key);
+  if(!session){child.close();throw Error('다시 로그인해 주세요.')}
+  child.sessionStorage.setItem(key,session);
+  child.sessionStorage.setItem('playdeck.gameWindow','1');
+ }
+ child.location.replace(game.href);
+}
 form.onsubmit=async e=>{
  e.preventDefault();if(busy)return;
  const data=Object.fromEntries(new FormData(form));
@@ -424,14 +536,15 @@ form.onsubmit=async e=>{
    if(data.password!==data.confirmation)return message('비밀번호가 일치하지 않습니다.');
    data.role='assault';delete data.confirmation;data.birth=Number(data.birth);data.phone=data.phone.trim();data.email=data.email.trim();
  }
+ let child=waiting?reserveGame():null;
  lock(true);message(joining?'가입 처리 중…':'로그인 중…');epoch++;
  try{
    const result=await api(joining?'register':'login',data);
    if(joining&&!result.signedIn&&!result.session){mode(false);message(result.message||'회원가입이 완료되었습니다. 로그인하세요.');return}
    if(!result.session||!await verify())throw Error('로그인 세션을 확인할 수 없습니다.');
-   const next=waiting;box.close();if(next)location.assign(next);
+   const next=waiting;box.close();if(next)launchGame(child,next);child=null;
  }catch(error){message(error.message)}
- finally{lock(false)}
+ finally{child?.close();lock(false)}
 };
 by('out').onclick=async()=>{
  lock(true);epoch++;render(null);
@@ -441,11 +554,13 @@ by('out').onclick=async()=>{
 for(const card of cards)card.addEventListener('click',async e=>{
  e.preventDefault();if(busy)return;
  const url=card.dataset.pdGame;
+ if(!sessionStorage.getItem(key)){waiting=url;mode(false);return}
+ const child=reserveGame();
  lock(true);
  try{
-   if(await verify()){location.assign(url);return}
-   waiting=url;mode(false);
- }catch(err){waiting=url;mode(false);message(err.message)}
+   if(await verify()){launchGame(child,url);return}
+   child?.close();waiting=url;mode(false);
+ }catch(err){child?.close();waiting=url;mode(false);message(err.message)}
  finally{lock(false)}
 });
 function restore(){

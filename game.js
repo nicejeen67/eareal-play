@@ -398,7 +398,11 @@ async function leaveGame(exitToMain){
             if(g.fighting||busy||!await saveProgress(true))throw Error('진행 저장을 확인하지 못했습니다. 다시 시도해 주세요.');
         }
         if(exitToMain){
-            location.replace('./games/index.html');
+            if(sessionStorage.getItem('playdeck.gameWindow')==='1'){
+ sessionStorage.removeItem('playdeck.gameWindow');
+ window.close();
+ setTimeout(()=>location.replace('/eareal-play/games/index.html'),250);
+}else location.replace('/eareal-play/games/index.html');
             return;
         }else{
             await refreshAccount();

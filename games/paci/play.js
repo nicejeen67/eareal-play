@@ -349,7 +349,11 @@ async function openPaci(){
   $('retryPaci').hidden=false
  }
 }
-function exitGame(){location.replace('../index.html')}
+function exitGame(){if(sessionStorage.getItem('playdeck.gameWindow')==='1'){
+ sessionStorage.removeItem('playdeck.gameWindow');
+ window.close();
+ setTimeout(()=>location.replace('/eareal-play/games/index.html'),250);
+}else location.replace('/eareal-play/games/index.html');}
 async function exitPaci(){
  if(!ticket||$('logout').disabled)return
  $('logout').disabled=$('pauseExit').disabled=true
