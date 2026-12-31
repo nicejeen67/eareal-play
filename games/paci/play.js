@@ -329,112 +329,39 @@ function draw(t){
  }
 }
 requestAnimationFrame(draw)
-let ticket='',route='/login'
+let ticket=''
 let canSwitch=false,selectHero=false
 $('switchHero').onclick=()=>{if(canSwitch&&me)selectHero=true}
-const form=$('memberForm')
-let checkedLogin=''
-function resetAvailability(){
- checkedLogin=''
- $('loginStatus').textContent=''
-}
-form.elements.login.oninput=resetAvailability
-$('checkLogin').onclick=async()=>{
- const login=form.elements.login.value.trim()
- const status=$('loginStatus')
- resetAvailability()
- $('checkLogin').disabled=true
+async function openPaci(){
  try{
-  const r=await window.paciRequest('/availability',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login})})
+  const r=await window.paciRequest('/open')
+  if(r.status===401){location.replace('../index.html#login-paci');return}
   const result=await r.json()
-  if(route!=='/signup'||login!==form.elements.login.value.trim())return
-  if(result.available)checkedLogin=login
-  status.style.color=result.available?'#80f5d0':'#ffb79d'
-  status.textContent=result.error||(result.available?'사용할 수 있는 아이디입니다.':'이미 사용 중인 아이디입니다.')
- }catch{status.textContent='서버 연결을 확인하고 다시 시도하세요.'}
- finally{$('checkLogin').disabled=false}
-}
-function accountMode(path){
- route=path
- const join=path==='/signup',change=path==='/change',request=path==='/temporary',login=path==='/login'
- form.reset()
- resetAvailability()
- $('checkLogin').hidden=!join
- $('details').hidden=!(join||request)
- for(const field of $('details').querySelectorAll('input'))field.disabled=!(join||request)
- $('passwordRow').style.display=request?'none':'block'
- form.elements.password.disabled=request
- $('confirmRow').style.display=join?'block':'none'
- form.elements.confirmPassword.disabled=!join
- $('passwordTitle').textContent=change?'현재 또는 임시 비밀번호':'비밀번호'
- $('nextRow').style.display=change?'block':'none'
- form.elements.next.disabled=!change
- $('helpButtons').hidden=!login
- form.elements.password.autocomplete=join?'new-password':'current-password'
- $('heading').textContent=join?'회원가입':change?'비밀번호 변경':request?'임시 비밀번호 요청':'로그인'
- $('enter').textContent=join?'가입하고 캐릭터 선택':$('heading').textContent
- $('switchMode').textContent=login?'회원가입':'로그인으로 돌아가기'
- $('feedback').textContent=''
-}
-accountMode('/login')
-$('feedback').textContent=sessionStorage.getItem('accountNotice')||''
-sessionStorage.removeItem('accountNotice')
-$('switchMode').onclick=()=>accountMode(route==='/login'?'/signup':'/login')
-$('changePass').onclick=()=>accountMode('/change')
-$('requestPass').onclick=()=>accountMode('/temporary')
-form.onsubmit=async e=>{
- e.preventDefault()
- const data=Object.fromEntries(new FormData(form))
- if(route==='/signup'&&(!checkedLogin||checkedLogin!==data.login.trim())){
-  $('loginStatus').style.color='#ffb79d'
-  $('loginStatus').textContent='아이디 중복 확인을 해주세요.'
-  $('checkLogin').focus()
-  return
- }
- if(route==='/signup'&&data.password!==data.confirmPassword){
-  $('feedback').textContent='비밀번호가 일치하지 않습니다. 다시 입력하세요.'
-  form.elements.confirmPassword.select()
-  return
- }
- $('enter').disabled=$('switchMode').disabled=true
- try{
-  const r=await window.paciRequest(route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
-  const result=await r.json()
-  if(result.error){$('feedback').textContent=result.error;return}
-  if(result.message){accountMode(route==='/temporary'?'/change':'/login');$('feedback').textContent=result.message;return}
+  if(!result.token)throw Error(result.error||'클라우드에 연결하지 못했습니다.')
   ticket=result.token
   canSwitch=result.canSwitch
   document.title='PASI | 파시 4'
-  form.reset()
   $('account').hidden=true
   $('logout').hidden=false
   $('start').style.display='grid'
- }catch{$('feedback').textContent='파시 서버가 응답하지 않습니다. 연결 상태를 확인하세요.'}
- finally{$('enter').disabled=$('switchMode').disabled=false}
+ }catch(e){
+  $('feedback').textContent='저장 기록을 열지 못했습니다. '+e.message
+  $('retryPaci').hidden=false
+ }
 }
-function exitGame(message){
- sessionStorage.setItem('accountNotice',message)
- location.reload()
+function exitGame(){location.replace('../index.html')}
+async function exitPaci(){
+ if(!ticket||$('logout').disabled)return
+ $('logout').disabled=$('pauseExit').disabled=true
+ try{
+  await window.paciRequest('/logout')
+  ticket=''
+  exitGame()
+ }catch(e){
+  $('cloudStatus').textContent='저장 실패 · '+e.message
+  $('logout').disabled=$('pauseExit').disabled=false
+ }
 }
-$('logout').onclick=async()=>{
- try{await window.paciRequest('/logout',{method:'POST',headers:{'Content-Type':'application/json',Authorization:ticket},body:'{}'})}
- catch{ $('cloudStatus').textContent='저장 실패 · 다시 로그아웃하세요';return } exitGame('')
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-if(document.documentElement.hasAttribute('data-cloud'))document.getElementById('requestPass').hidden=true
+$('logout').onclick=$('pauseExit').onclick=exitPaci
+$('retryPaci').onclick=()=>location.reload()
+openPaci()

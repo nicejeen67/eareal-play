@@ -3,7 +3,7 @@
  const status=document.getElementById('cloudStatus')
  const label=text=>status.textContent=text
  const sessions=new Map(),records=new Map(),dirty=new Set(),timers=[]
- let refresh,refreshing,current,running,conflict=false
+ let current,running,conflict=false,mainSession,closing=false
  const read=name=>config.files[name]
  const timer=(fn,ms)=>timers.push([fn,ms])
  const auth={get:key=>sessions.get(key),logout:key=>sessions.delete(key)}
@@ -654,13 +654,13 @@ let seq=0
 
  }
  async function call(action,fields={},keepalive=false){
-  if(!config.ref)throw Error('독립 Supabase 프로젝트 연결 전입니다.')
-  const r=await fetch('https://'+config.ref+'.supabase.co/functions/v1/paci-player',{
-   method:'POST',headers:{'Content-Type':'application/json',...(current?{Authorization:'Bearer '+current}:{})},
-   credentials:'omit',redirect:'error',body:JSON.stringify({...fields,action}),keepalive,signal:AbortSignal.timeout(20000)})
+  if(!mainSession||mainSession!==sessionStorage.getItem('eareal.edge.player'))throw Error('메인 로그인을 확인하세요.')
+  const r=await fetch('https://qmrllyxywogwwoenxajb.supabase.co/rest/v1/rpc/playdeck_paci_v1',{
+   method:'POST',headers:{'Content-Type':'application/json',apikey:'sb_publishable_EgVso9yyYAL1l5eP9cN-yQ_Eg3Dt0_c'},
+   credentials:'omit',redirect:'error',body:JSON.stringify({op:action,args:fields,ticket:mainSession}),keepalive,signal:AbortSignal.timeout(20000)})
   const result=await r.json()
   if(r.status===409)conflict=true
-  if(!r.ok||result.error)throw Error(result.error||'계정 서버 연결 실패')
+  if(!r.ok)throw Error(result.message||'클라우드 연결 실패')
   return result
  }
  function snapshot(){for(const p of users.values())support.save(p)}
@@ -692,31 +692,32 @@ let seq=0
  window.paciRequest=async(path,options={})=>{
   if(path==='/port-layout')return new Response('PASI-12')
   const data=JSON.parse(options.body||'{}')
-  if(path==='/play')return step(data,options.headers.Authorization)
+  if(path==='/play')return closing?Response.json({error:'저장 중입니다.'}):step(data,options.headers.Authorization)
   if(path==='/logout'){
-   snapshot()
-   await flush(true)
-   await call('logout')
-   sessions.clear();current=null;refresh=null
-   return Response.json({})
+   closing=true
+   try{
+    snapshot()
+    await flush(false)
+    if(dirty.size)await flush(false)
+    sessions.clear();current=null;mainSession=null
+    return Response.json({})
+   }catch(error){closing=false;throw error}
   }
-  try{
-   const result=await call(path.slice(1),data)
-   if(result.token){
-    current=result.token;refresh=result.refresh
-    sessions.set(current,{login:result.login})
-    setInterval(()=>{
-     if(!refresh||refreshing)return
-     refreshing=call('refresh',{refresh}).then(r=>{
-      current=r.token;refresh=r.refresh
-     }).catch(()=>label('??? ?? ?? ? ?? ??? ?????.')).finally(()=>refreshing=null)
-    },40*60*1000)
-    for(const row of result.characters)records.set(row.hero,row)
-    for(const [fn,ms] of timers)setInterval(fn,ms)
-    label('클라우드 연결됨')
-   }
-   return Response.json(result)
-  }catch(e){return Response.json({error:e.message})}
+  if(path!=='/open'||current)return Response.json({error:'요청 오류'},{status:400})
+  mainSession=sessionStorage.getItem('eareal.edge.player')
+  if(!mainSession)return Response.json({loginRequired:true},{status:401})
+  const client=await import('../../client.js?v=field1')
+  const check=await client.edgeFetch('/api/me')
+  if(check.status===401||check.status===403)return Response.json({loginRequired:true},{status:401})
+  const profile=await check.json()
+  if(!check.ok||!profile.id||profile.mustChange)throw Error('메인 계정을 확인하세요.')
+  const result=await call('open')
+  if(result.login!==profile.id||!Array.isArray(result.characters))throw Error('회원 정보가 일치하지 않습니다.')
+  for(const row of result.characters){JSON.parse(row.state);records.set(row.hero,row)}
+  current=crypto.randomUUID()
+  sessions.set(current,{login:result.login})
+  for(const [fn,ms] of timers)setInterval(fn,ms)
+  label('PLAYDECK · '+result.login+' · 클라우드 연결됨')
+  return Response.json({token:current,canSwitch:result.canSwitch})
  }
- if(!config.ref)label('독립 Supabase 프로젝트 연결 대기 중')
 })()

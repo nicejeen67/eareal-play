@@ -555,11 +555,11 @@ async function issue(reset,seq){
 o('give').onclick=()=>operate(seq=>issue(false,seq));
 o('reset').onclick=()=>operate(seq=>issue(true,seq));
 lock(false);
-if(['#login-eareal','#signup-eareal'].includes(location.hash)){
- const signup=location.hash==='#signup-eareal';
+if(['#login-eareal','#signup-eareal','#login-paci'].includes(location.hash)){
+ const signup=location.hash==='#signup-eareal',paci=location.hash==='#login-paci';
  history.replaceState(null,'',location.pathname+location.search);
  render(null);
- waiting=new URL('../',location.href).href;
+ waiting=new URL(paci?'./paci/':'../',location.href).href;
  mode(signup);
 }else restore();
 </script>
