@@ -594,32 +594,35 @@ function render(now){
   paint(now,null);
 }
 let shotAudio, shotGain, soundOn=true;
-const shotClips=[];
+const shotClips=[],shotPlayers=[];
+function wavPlayer(samples,rate){
+  const bytes=new Uint8Array(44+samples.length*2),view=new DataView(bytes.buffer);
+  for(const [pos,label] of [[0,'RIFF'],[8,'WAVEfmt '],[36,'data']]){
+    for(let i=0;i<label.length;i++) bytes[pos+i]=label.charCodeAt(i);
+  }
+  for(const [pos,value] of [[4,bytes.length-8],[16,16],[24,rate],[28,rate*2],[40,bytes.length-44]]) view.setUint32(pos,value,true);
+  for(const [pos,value] of [[20,1],[22,1],[32,2],[34,16]]) view.setUint16(pos,value,true);
+  for(let i=0;i<samples.length;i++) view.setInt16(44+2*i,Math.round(samples[i]*32000),true);
+  const player=new Audio(URL.createObjectURL(new Blob([bytes],{type:'audio/wav'})));
+  player.preload='auto';
+  return player;
+}
 const soundButton=$('shotSound');
 try{soundOn=localStorage.getItem('carnival.shots')!=='off'}catch{}
 function updateSound(){
   soundButton.textContent=soundOn?'총소리 켜짐':'총소리 꺼짐';
   soundButton.setAttribute('aria-pressed',String(soundOn));
-  $("testShot").disabled=!soundOn;
+  if(!soundOn) for(const player of shotPlayers) player?.pause();
   if(shotGain) shotGain.gain.setTargetAtTime(soundOn?0.93:0,shotAudio.currentTime,0.005);
 }
 function shotError(){
   soundButton.textContent='소리 재생 불가';
 }
 function prepareShots(){
-  if(!soundOn) return;
   try{
-    if(!shotAudio){
-      shotAudio=new (window.AudioContext||window.webkitAudioContext)();
-      shotGain=shotAudio.createGain();
-      shotGain.gain.value=0.93;
-      shotGain.connect(shotAudio.destination);
-    }
-    if(shotAudio.state!=='running') shotAudio.resume().catch(shotError);
     for(let rifle=shotClips.length;rifle<2;rifle++){
-      const rate=shotAudio.sampleRate;
-      const clip=shotAudio.createBuffer(1,Math.ceil(rate*(rifle?0.82:0.49)),rate);
-      const data=clip.getChannelData(0);
+      const rate=44100;
+      const data=new Float32Array(Math.ceil(rate*(rifle?0.82:0.49)));
       let low=0,mid=0;
       // Layer a short crack, a descending thump and diffuse outdoor reflections.
       for(let i=0;i<data.length;i++){
@@ -638,22 +641,45 @@ function prepareShots(){
       }
       // Increase sustained loudness while keeping the initial transient below full scale.
       for(let i=0;i<data.length;i++) data[i]=Math.tanh(2.1*data[i]);
-      shotClips.push(clip);
+      shotClips.push(data);
+      try{shotPlayers[rifle]=wavPlayer(data,rate)}catch{}
     }
   }catch{shotError()}
 }
-function playShot(type){
-  prepareShots();
-  if(!soundOn||!shotClips[type]) return;
+function fallbackShot(type){
+  if(!soundOn) return;
   try{
+    if(!shotAudio){
+      shotAudio=new (window.AudioContext||window.webkitAudioContext)();
+      shotGain=shotAudio.createGain();
+      shotGain.gain.value=0.93;
+      shotGain.connect(shotAudio.destination);
+    }
+    if(shotAudio.state!=='running') shotAudio.resume().catch(shotError);
     const source=shotAudio.createBufferSource();
-    source.buffer=shotClips[type];
-    source.playbackRate.value=0.97+Math.random()*0.06;
+    const clip=shotAudio.createBuffer(1,shotClips[type].length,44100);
+    clip.getChannelData(0).set(shotClips[type]);
+    source.buffer=clip;
     source.connect(shotGain);
     source.start();
   }catch{shotError()}
 }
-$('testShot').onclick=()=>playShot(category);
+function playShot(type){
+  if(!soundOn) return;
+  prepareShots();
+  const player=shotPlayers[type];
+  if(!player) return fallbackShot(type);
+  try{
+    player.currentTime=0;
+    player.play()?.catch(error=>{
+      if(error.name!=='AbortError') fallbackShot(type);
+    });
+  }catch{fallbackShot(type)}
+}
+$('testShot').onclick=()=>{
+  if(!soundOn) soundButton.onclick();
+  else playShot(category);
+};
 soundButton.onclick=()=>{
   soundOn=!soundOn;
   updateSound();
