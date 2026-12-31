@@ -1,4 +1,4 @@
-<!doctype html><html lang=ko data-cloud><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,"><title>PASI | 파시 웹 계정</title>
+<!doctype html><html lang=ko data-cloud><meta charset=utf-8><link rel="manifest" href="./pasi.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="icon" href="data:,"><title>PASI | 파시 웹 계정</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#152732;color:white;font: bold 14px "Malgun Gothic";overflow:hidden}
 canvas.screen,#start{position:fixed;inset:0;width:100%;height:100%}
@@ -265,7 +265,7 @@ id=goodsPanel hidden>
 </style>
 <dialog id="travelDialog" aria-labelledby="stageTitle"><header><div><small id="stageStep"></small><h2 id="stageTitle">스테이지 선택</h2><div id="chosen"></div></div><button id="stageBack">캐릭터 다시 선택</button></header><div id="stageList"></div></dialog>
 <script src=stages.js></script>
-<output style="position:fixed;bottom:6px;right:8px;z-index:99999;background:#102638df;color:#afffe3;font-size:12px;padding:5px 9px;border-radius:8px;pointer-events:none" id=cloudStatus></output><script src=paci.js?v=web1></script><script src=play.js?v=pack1></script></html>
+<output style="position:fixed;bottom:6px;right:8px;z-index:99999;background:#102638df;color:#afffe3;font-size:12px;padding:5px 9px;border-radius:8px;pointer-events:none" id=cloudStatus></output><script src=paci.js?v=web1></script><script src=play.js?v=pack1></script>
 
 
 
@@ -279,7 +279,7 @@ id=goodsPanel hidden>
 
 
 
-<style>
+<style id="classicLayout">
 @media (orientation:portrait) and (max-width:700px){
  body::after{content:"휴대폰을 가로로 돌리면 플레이하기 편해요";position:fixed;bottom:5px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#071929ef;color:#90ffe2;padding:8px;border-radius:10px;font-size:12px;pointer-events:none;z-index:99}
 }
@@ -300,3 +300,151 @@ id=goodsPanel hidden>
  #memberForm{max-height:94dvh;overflow:auto}
 }
 </style>
+<style id="mobileLayout" media="not all">
+@media (max-width:950px), (max-height:540px), (pointer:coarse) and (max-width:1100px){
+ :root{--edge:max(6px,env(safe-area-inset-left),env(safe-area-inset-right));--top:max(5px,env(safe-area-inset-top));--foot:max(6px,env(safe-area-inset-bottom));--key:clamp(35px,10dvh,46px)}
+ button{touch-action:manipulation}
+ button:hover,button.on{transform:none}
+ #account,#start{padding:var(--top) var(--edge) calc(60px + var(--foot));overflow:auto;grid-template-columns:minmax(0,1fr);align-content:safe center}
+ #account form{padding:16px}
+ #account input,#account select{min-width:0;font-size:16px}
+ #cards{justify-content:center;gap:6px}
+ #cards button{min-width:0}
+ #start h1{font-size:44px}
+ #start h2{margin:5px}
+ #stageBack{flex-shrink:0;max-width:42%}
+ #stats,#info{top:var(--top);padding:4px;font-size:11px;width:min(46vw,185px);line-height:1.3}
+ #stats{left:var(--edge)}
+ #stats header{margin:0;gap:4px}
+ #portrait{width:28px;height:28px}
+ #stats label{line-height:17px;font-size:11px;grid-template-columns:34px 1fr;gap:2px}
+ #stats label progress{margin:0;height:15px}
+ #stats label output{font-size:10px}
+ #info{right:var(--edge);display:grid;grid-template-columns:1fr 1fr;gap:2px;text-align:center;font-size:0}
+  #info{max-height:calc(100dvh - var(--top) - var(--foot) - 2 * var(--key) - 12px);overflow:auto;pointer-events:auto}
+ #info br{display:none}
+ #info button{padding:2px!important;min-height:33px;font-size:11px}
+ #travel,#minimap,#locationName,#items{grid-column:1/-1}
+ #locationName,#info span{font-size:10px;letter-spacing:0}
+ #online{grid-column:1/-1}
+ #minimap{width:100%;height:42px}
+ #rewards{top:var(--top);padding:4px 0;font-size:10px}
+ #rewards div{min-width:0;padding:0 6px}
+ #rewards strong{font-size:14px}
+ #bar,#slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:2px;transform:none;width:min(calc(34vw - var(--edge)),270px);bottom:var(--foot);top:auto}
+ #bar{left:auto;right:var(--edge)}
+ #slots{left:var(--edge)}
+ #gameui #bar button,#gameui #slots button{width:100%;height:var(--key);aspect-ratio:auto;padding:1px;font-size:14px}
+ #bar b{font-size:13px}
+ #hint{pointer-events:auto;bottom:var(--foot);width:29vw;white-space:normal;text-align:center;padding:3px;font-size:11px;max-height:var(--key);overflow:auto}
+ #pauseBtn,#switchHero{bottom:calc(var(--foot) + var(--key) + 4px)!important;padding:3px;font-size:11px;height:var(--key);width:14vw}
+ #pauseBtn{right:35vw}
+ #switchHero{right:51vw!important}
+ #logout{bottom:var(--foot);right:var(--edge);z-index:32}
+ body:not(.paused):has(#gameui:not([hidden])) #logout,.paused #pauseBtn{display:none}
+ #cloudStatus{top:calc(var(--top) + 45px);bottom:auto!important;right:50%!important;transform:translateX(50%);max-width:30vw;font-size:10px!important}
+ #cloudStatus:empty{display:none}
+}
+@media (orientation:landscape) and (max-height:540px){
+ #cards canvas{height:34dvh;object-fit:contain}
+ #cards button{padding:4px;font-size:15px}
+ #start{align-content:start}
+ #info,#stats{width:min(calc(30vw - var(--edge)),180px)}
+}
+#widePlay{display:none}
+@media (pointer:coarse),(max-width:950px){
+ body:has(#account[hidden]):has(#gameui[hidden]) #widePlay,.paused #widePlay{display:block;position:fixed;bottom:var(--foot,8px);left:var(--edge,8px);z-index:32;color:#80f5d0}
+ #widePlay small{letter-spacing:0}
+ #start{padding-bottom:68px}
+}
+@media (orientation:portrait) and (max-width:950px){
+ #slots,#bar{width:calc(50vw - var(--edge) - 2px)}
+ #pauseBtn,#switchHero,#hint{bottom:calc(var(--foot) + 2 * var(--key) + 14px)!important;width:23vw}
+ #pauseBtn{right:var(--edge)}
+ #switchHero{right:auto!important;left:var(--edge)}
+ #hint{width:48vw}
+ #rewards{top:calc(var(--top) + 180px)}
+ #cloudStatus{top:calc(var(--top) + 228px)}
+}
+</style>
+<style>
+html[data-phone]{
+ --edge:max(6px,env(safe-area-inset-left),env(safe-area-inset-right));
+ --foot:max(7px,env(safe-area-inset-bottom));
+ --top:max(4px,env(safe-area-inset-top));
+ --key:clamp(36px,9.5dvh,41px)
+}
+html[data-phone] #stats{left:var(--edge);top:var(--top);width:min(32vw,144px);padding:3px 5px;line-height:1.1}
+html[data-phone] #stats header{gap:3px;margin:0}
+html[data-phone] #portrait{width:19px;height:19px}
+html[data-phone] #hero-name{font-size:11px}
+html[data-phone] #stats label{grid-template-columns:29px 1fr;font-size:10px;line-height:13px;gap:2px}
+html[data-phone] #stats label progress{height:11px;margin:0}
+html[data-phone] #stats label output{font-size:9px;line-height:12px;padding:0 2px}
+html[data-phone] #stats #money{padding:1px 0 0;margin:2px 0 0;font-size:10px}
+html[data-phone] #info{right:var(--edge);top:var(--top);width:auto;padding:0;display:block;border:0;background:none;font-size:0;line-height:0;overflow:visible}
+html[data-phone] #info :is(br,#minimap,#online,#items,#locationName){display:none}
+html[data-phone] #info button{min-height:30px;padding:1px!important;font-size:10px;grid-row:2}
+html[data-phone] #info #travel{width:100%;min-height:34px;padding:4px 9px!important;font-size:11px}
+html[data-phone] #rewards{top:var(--top);width:max-content;padding:2px 0;font-size:9px;border-radius:9px}
+html[data-phone] #rewards div{min-width:0;padding:0 5px}
+html[data-phone] #rewards strong{font-size:12px}
+html[data-phone] #gameui:not([hidden])~:is(#logout,#switchHero,#widePlay){display:none!important}
+html[data-phone] #pauseShade:not([hidden]){gap:8px;font-size:18px;overflow:auto}
+html[data-phone] #pauseShade button{position:static!important;height:auto;width:auto;min-width:158px;padding:10px;font-size:14px}
+html[data-phone] #bar,html[data-phone] #slots{top:auto;bottom:var(--foot);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:1px;transform:none;z-index:13}
+html[data-phone] #bar{right:var(--edge);left:auto;width:min(210px,calc(35vw - var(--edge)))}
+html[data-phone] #slots{left:var(--edge);width:min(166px,calc(32vw - var(--edge)))}
+html[data-phone] #gameui #slots button{height:34px;width:100%;font-size:13px;aspect-ratio:auto}
+html[data-phone] #gameui #bar button{height:var(--key);width:100%;transform:none;touch-action:manipulation}
+html[data-phone] #pauseBtn{top:calc(var(--top) + 37px);bottom:auto!important;right:50%;transform:translateX(50%);width:78px;height:32px}
+html[data-phone] #hint{width:28vw;max-height:38px;bottom:var(--foot)!important;font-size:10px;padding:2px}
+html[data-phone] #cloudStatus{top:calc(var(--top) + 71px);font-size:9px!important;padding:2px 4px!important}
+@media(max-width:490px){
+ html[data-phone] #bar,html[data-phone] #slots{width:calc(50vw - var(--edge) - 2px)}
+ html[data-phone] #hint{bottom:calc(var(--foot) + 2 * var(--key) + 7px)!important;width:70vw}
+ html[data-phone] #rewards{top:calc(var(--top) + 106px)}
+ html[data-phone] #pauseBtn{top:var(--top);width:19vw}
+ html[data-phone] #cloudStatus{top:calc(var(--top) + 144px)}
+ html[data-phone] #info{width:32vw}
+}
+</style>
+<script>
+(()=>{
+ const phone=navigator.userAgentData?.mobile ?? /iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent)
+ if(!phone && !(navigator.maxTouchPoints && matchMedia('(pointer:coarse)').matches && Math.min(screen.width,screen.height)<=600) && new URLSearchParams(location.search).get('mobile')!=='1')return
+ document.documentElement.dataset.phone='true'
+ const get=id=>document.getElementById(id)
+ get('classicLayout').media='not all'
+ get('mobileLayout').media='all'
+ get('memberForm').querySelector('small').textContent='파시 모바일 · M2'
+ const bag=get('bagBtn')
+ bag.addEventListener('click',()=>get('resumeBtn').click(),true)
+ get('pauseShade').append(bag)
+ get('travel').textContent='스테이지 이동 ▾'
+ get('minimap').remove()
+ get('soundBtn').remove()
+ drawMap=()=>{}
+ window.addEventListener('keydown',e=>{
+  if(e.code==='KeyM'&&!get('gameui').hidden)e.stopImmediatePropagation()
+ },true)
+ const root=document.documentElement
+ const full=()=>document.fullscreenElement||document.webkitFullscreenElement
+ const standalone=()=>navigator.standalone||matchMedia('(display-mode: standalone)').matches
+ async function enterWide(){
+  if(full()||standalone())return
+  try{
+   if(root.requestFullscreen)await root.requestFullscreen({navigationUI:'hide'})
+   else await root.webkitRequestFullscreen()
+  }catch{
+   return
+  }
+  try{await screen.orientation.lock('landscape')}catch{}
+ }
+ get('cards').addEventListener('click',event=>{if(event.target.closest('button'))enterWide()},true)
+ get('stageList').addEventListener('click',event=>{
+  if(get('gameui').hidden&&event.target.closest('button:enabled'))enterWide()
+ },true)
+})()
+</script>
+</html>
