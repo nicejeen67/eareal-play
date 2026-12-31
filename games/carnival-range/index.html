@@ -12,7 +12,7 @@ body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 10% 9%,#f8e
 [hidden]{display:none!important}
 .wrap{max-width:1120px;margin:auto;padding:16px 23px 32px}
 header,.headline,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
-header{border-bottom:1px solid var(--line);padding-bottom:11px}
+header{flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:11px}
 header strong{font-weight:850;display:flex;align-items:center;gap:8px}
 header strong span{display:grid;place-items:center;width:32px;height:32px;border:1px solid var(--accent);border-radius:50%;color:var(--accent)}
 .headline{margin:17px 0 12px}.headline h1{margin:0;font-size:clamp(28px,4.7vw,56px);line-height:1.07}.headline p{margin:6px 0 0;color:var(--muted)}
@@ -72,7 +72,7 @@ dialog{width:min(430px,calc(100% - 24px));border:1px solid var(--line);border-ra
 </head>
 <body>
 <div class="wrap">
-<header><strong><span aria-hidden="true">◎</span> 카니발 사격장</strong><button id="help">게임 방법</button></header>
+<header><strong><span aria-hidden="true">◎</span> 카니발 사격장</strong><div class="actions"><button id="shotSound" type="button">총소리 켜짐</button><button id="help">게임 방법</button></div></header>
 <main>
 <section id="setup">
 <div class="headline"><div><h1>1인 표적 사격</h1><p>권총 50m 또는 제식총 원거리 코스를 골라 10단계에 도전하세요.</p></div></div>
@@ -593,11 +593,73 @@ function render(now){
   }
   paint(now,null);
 }
+let shotAudio, shotGain, soundOn=true;
+const shotClips=[];
+const soundButton=$('shotSound');
+try{soundOn=localStorage.getItem('carnival.shots')!=='off'}catch{}
+function updateSound(){
+  soundButton.textContent=soundOn?'총소리 켜짐':'총소리 꺼짐';
+  soundButton.setAttribute('aria-pressed',String(soundOn));
+  if(shotGain) shotGain.gain.setTargetAtTime(soundOn?0.48:0,shotAudio.currentTime,0.005);
+}
+function prepareShots(){
+  if(!soundOn) return;
+  try{
+    if(!shotAudio){
+      shotAudio=new (window.AudioContext||window.webkitAudioContext)();
+      shotGain=shotAudio.createGain();
+      shotGain.gain.value=0.48;
+      shotGain.connect(shotAudio.destination);
+    }
+    if(shotAudio.state!=='running') shotAudio.resume().catch(()=>{});
+    for(let rifle=shotClips.length;rifle<2;rifle++){
+      const rate=shotAudio.sampleRate;
+      const clip=shotAudio.createBuffer(1,Math.ceil(rate*(rifle?0.82:0.49)),rate);
+      const data=clip.getChannelData(0);
+      let low=0,mid=0;
+      // Layer a short crack, a descending thump and diffuse outdoor reflections.
+      for(let i=0;i<data.length;i++){
+        const t=i/rate,n=Math.random()*2-1;
+        low+=(n-low)*(1-Math.exp(-1500/rate));
+        mid+=(n-mid)*(1-Math.exp(-14500/rate));
+        const crack=(n-mid)*1.45*Math.exp(-t*(rifle?95:150));
+        const body=Math.sin(6.283185*((rifle?78:136)*t+2*(1-Math.exp(-90*t))));
+        const boom=(0.42*body+1.35*mid)*Math.exp(-t*(rifle?24:42));
+        const tail=low*1.7*Math.exp(-t*(rifle?8:14));
+        data[i]=Math.tanh(crack+boom+tail)*Math.min(1,t*4000);
+      }
+      for(const [delay,level] of [[0.068,0.16],[0.123,0.09],[0.21,rifle?0.065:0.02]]){
+        const offset=Math.round(rate*delay);
+        for(let i=data.length-1;i>=offset;i--) data[i]+=level*data[i-offset];
+      }
+      shotClips.push(clip);
+    }
+  }catch{}
+}
+function playShot(type){
+  prepareShots();
+  if(!soundOn||!shotClips[type]) return;
+  try{
+    const source=shotAudio.createBufferSource();
+    source.buffer=shotClips[type];
+    source.playbackRate.value=0.97+Math.random()*0.06;
+    source.connect(shotGain);
+    source.start();
+  }catch{}
+}
+soundButton.onclick=()=>{
+  soundOn=!soundOn;
+  updateSound();
+  prepareShots();
+  try{localStorage.setItem('carnival.shots',soundOn?'on':'off')}catch{}
+};
+updateSound();
 function shoot(x,y){
   if(!target || !state || state.mode!=='active' || pauseAt!==null) return;
   const {base,within}=target;
   if(state.attempts.has(base.id)) return;
   state.attempts.add(base.id);
+  playShot(state.category);
   const {kind,points}=evaluate(base,x,y,within);
   state.score+=points;
   if(points) state.stageHits++;
@@ -616,6 +678,7 @@ function frame(timestamp){
 }
 $('startForm').onsubmit=event=>{
   event.preventDefault();
+  prepareShots();
   if(currentPlayer) newRun(currentPlayer);
 };
 $('next').onclick=()=>{
