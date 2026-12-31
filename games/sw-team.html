@@ -1,0 +1,114 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>SPACE WAR · 대원 변신</title><style>body{margin:0;background:#07131e;color:white;font:14px sans-serif;container-type:inline-size}button{cursor:pointer}#evolution{position:relative;width:100%;margin:0 auto}
+#hangar{position:relative;aspect-ratio:1672/941;isolation:isolate}
+#hangar img,#pilotNames,#sweep{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#hangar img{display:block;object-fit:contain}
+#hangar:after{content:"";position:absolute;inset:0;background:linear-gradient(#09121c99,transparent 10%,transparent 91%,#070e18e6);pointer-events:none}
+#pilotNames{z-index:2}
+#pilotNames span{position:absolute;top:5%;transform:translate(-50%,-100%);font-size:clamp(10px,1.72cqw,18px);font-weight:700;letter-spacing:.08em;white-space:nowrap;color:#edfffc;background:#07131eee;border:1px solid #74ecda82;border-radius:5px;padding:.18em .68em}
+#sweep{overflow:hidden}
+#sweep:after{content:"";position:absolute;inset:0;transform:translateY(100%);background:linear-gradient(transparent 0%,#7dffd940 4%,#e7fff9eb 5%,#4fffe548 5.5%,transparent 12%);mix-blend-mode:screen}
+#hangar.shifting #sweep:after{animation:suitScan .85s ease-in-out both}
+#hangar.shifting .arriving{animation:revealSuit .85s ease-in-out both}
+@keyframes suitScan{from{transform:translateY(95%)}to{transform:translateY(-5%)}}
+@keyframes revealSuit{from{clip-path:inset(100% 0 0)}to{clip-path:inset(0)}}
+#evoBar{display:flex;align-items:center;gap:clamp(4px,1.35cqw,16px);margin:9px 6% 0}
+#evoSteps{display:flex;flex:1;gap:clamp(2px,.55cqw,8px)}
+#evoBar button{position:relative;flex:1;border:0;padding:9px 0 5px;border-radius:3px;background:transparent;color:#9caebe;font:600 clamp(10px,1.6cqw,15px) monospace}
+#evoSteps button:before{content:"";position:absolute;inset:0 0 auto;height:3px;background:#334655}
+#evoSteps button[aria-pressed=true]:before{background:#75f3da;box-shadow:0 0 8px #57f5db77}
+#evoBar button:hover,#evoSteps button[aria-pressed=true]{color:#75f3da;background:#75f3da0e}
+#evoBar #evoToggle{flex:none;color:#75f3da;font-size:15px;width:32px;padding:5px;border:1px solid #38525b}
+#evoLevel{font-variant-numeric:tabular-nums;letter-spacing:1px;color:#e6f8ff}
+</style><div id="gate"><div id="evoLevel" style="text-align:center;line-height:31px">전투 로봇　01 / 10</div><div id="hangar"><img src="media/sw01.jpg" alt="전투 로봇 1단계 전신" fetchpriority="high"><div id="sweep"></div><div id="pilotNames"><span style="left:16.7%">나츠키</span><span style="left:33.9%">도현</span><span style="left:50.8%">태윤</span><span style="left:69.1%">루카</span><span style="left:85.4%">예린</span></div></div><div id="evoBar"><div id="evoSteps"></div><button type="button" id="evoToggle" aria-label="변신 일시 정지">Ⅱ</button></div></div><script>// Login display only. This sequence is independent of the player's saved stage.
+;(()=>{
+ const gate=document.getElementById('gate')
+ const hangar=document.getElementById('hangar')
+ const steps=document.getElementById('evoSteps')
+ const toggle=document.getElementById('evoToggle')
+ const level=document.getElementById('evoLevel')
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+ const number=n=>String(n).padStart(2,'0')
+ const visible=()=>!gate.hidden&&!document.hidden
+ let current=1,playing=!reduced.matches,timer,request=0
+ const frames=[null,hangar.querySelector('img')]
+ function frame(n){
+  if(!frames[n]){
+   const im=new Image()
+   im.alt='전투 로봇 '+n+'단계 전신'
+   im.src='media/sw'+number(n)+'.jpg'
+   frames[n]=im
+  }
+  return frames[n]
+ }
+ function controls(){
+  level.textContent='전투 로봇　'+number(current)+' / 10'
+  for(const button of steps.children)button.setAttribute('aria-pressed',Number(button.value)===current)
+  const label=playing?'변신 일시 정지':'자동 변신 재생'
+  toggle.setAttribute('aria-label',label)
+  toggle.title=label
+  toggle.textContent=playing?'Ⅱ':'▶'
+ }
+ function schedule(){
+  clearTimeout(timer)
+  if(!visible()||!playing)return
+  const next=current%10+1
+  frame(next)
+  timer=setTimeout(()=>show(next),current===10?4000:2750)
+ }
+ function finish(){
+  hangar.classList.remove('shifting')
+  for(const im of hangar.querySelectorAll('img')){
+   if(im!==frames[current])im.remove()
+   else im.classList.remove('arriving')
+  }
+ }
+ async function show(n){
+  const token=++request
+  clearTimeout(timer)
+  finish()
+  if(n===current)return schedule()
+  const im=frame(n)
+  try{await im.decode()}catch{
+   if(token===request){frames[n]=null;playing=false;controls()}
+   return
+  }
+  if(token!==request||!visible())return
+  current=n
+  hangar.insertBefore(im,document.getElementById('sweep'))
+  controls()
+  if(reduced.matches)finish()
+  else{
+   im.classList.add('arriving')
+   void hangar.offsetWidth
+   hangar.classList.add('shifting')
+  }
+  schedule()
+ }
+ hangar.addEventListener('animationend',e=>{
+  if(e.animationName==='revealSuit'&&e.target===frames[current])finish()
+ })
+ for(let n=1;n<=10;n++){
+  const button=document.createElement('button')
+  button.type='button'
+  button.value=n
+  button.textContent=number(n)
+  button.title=n+'단계 보기'
+  button.setAttribute('aria-label',button.title)
+  button.onclick=()=>{playing=false;controls();show(n)}
+  steps.append(button)
+ }
+ toggle.onclick=()=>{playing=!playing;request++;finish();controls();schedule()}
+ function visibility(){
+  request++
+  finish()
+  if(!visible()){
+   for(let i=1;i<=10;i++)if(i!==current)frames[i]=null
+  }
+  schedule()
+ }
+ new MutationObserver(visibility).observe(gate,{attributes:true,attributeFilter:['hidden']})
+ document.addEventListener('visibilitychange',visibility)
+ controls()
+ schedule()
+})()
+</script></html>
