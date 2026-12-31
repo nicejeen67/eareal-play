@@ -252,4 +252,21 @@ preview.onclose = () => {
   player.load();
 };
 </script>
+<script>
+(()=>{
+ const card=document.querySelector('.card.paci > a')
+ const agent=navigator.userAgent
+ const desktop=/Windows NT|CrOS/.test(agent)
+ const phone=navigator.userAgentData?.mobile || /Android|iPhone|iPod|iPad|Windows Phone/i.test(agent)
+ const touchDevice=!desktop && (navigator.maxTouchPoints>0 || matchMedia('(pointer:coarse)').matches)
+ function mobileLink(){
+  card.href='./paci/index.html?mobile=1&v=M2-deck'
+  card.querySelector('.action strong').textContent='모바일 시작'
+ }
+ if(phone || touchDevice)mobileLink()
+ else if(!desktop)card.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='touch')mobileLink()
+ })
+})()
+</script>
 </html>
