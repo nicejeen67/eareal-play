@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#190f28">
+<title>bowling</title>
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.mjs"></script>
+</head>
+<body>
+<div class="shell">
+<header><a class="brand" href="./" aria-label="bowling 홈"><span class="logo" aria-hidden="true">✦</span> bowling</a><button id="help" class="quiet">게임 방법</button></header>
+<main>
+<div id="welcome">
+<div class="hero"><h1>bowling</h1><p>3프레임 또는 10프레임을 선택하고 최고점에 도전하세요.</p></div>
+<div class="lobby">
+<div class="main-column">
+<section class="feature panel" id="practicePanel" hidden>
+<div class="feature-copy"><h2>연습 레인</h2><p>조준과 파워를 익히고 스트라이크를 노려보세요.</p><div class="actions"><button id="practice3" class="primary">3프레임 연습</button><button id="practice10" class="quiet">정식 10프레임</button></div></div>
+<canvas id="preview" width="500" height="260" aria-hidden="true"></canvas>
+</section>
+<section class="panel" id="online">
+<div class="section-title"><h2>PLAYDECK</h2><span id="profile"></span></div>
+<section id="auth"><p>PLAYDECK 계정 확인 중…</p><a href="https://nicejeen67.github.io/eareal-play/games/index.html#login-bowling">게임 목록에서 로그인</a></section>
+<div id="club" hidden>
+<div class="modes">
+<section><h3>등급전</h3><p>비슷한 실력의 상대와 1대1로 경기합니다. 동점이면 참가 포인트를 돌려받아요.</p><label for="stake">참가 포인트</label><select id="stake"><option value="0">0P · 무료</option><option value="50">50P</option><option value="100">100P</option></select><button id="queue" class="primary">상대 찾기</button></section>
+<section><h3>친구 대전</h3><p>생성한 코드를 보내거나 친구가 보낸 코드로 입장하세요.</p><div class="join"><input id="roomCode" aria-label="초대 코드" maxlength="6" placeholder="코드 6자리"><button id="joinRoom" class="quiet">입장</button></div><button id="room" class="quiet">초대 코드 만들기</button></section>
+<section><h3>토너먼트</h3><p>인원이 모이면 자동으로 대진을 만들어요. 한 경기에서 지면 탈락합니다.</p><div class="actions"><button id="cup4" class="quiet">4인 참가</button><button id="cup8" class="quiet">8인 참가</button></div></section>
+</div>
+<div class="notice" id="waiting" hidden><span id="waitText"></span><button id="cancelWait" class="quiet">대기 취소</button></div>
+<div class="actions account"></div>
+</div>
+</section>
+</div>
+<aside class="panel side">
+<h2 id="sideTitle">등급 안내</h2>
+<p id="sideNote" class="hint">루키에서 레전드까지 18개 등급. 등급전 결과에 따라 레이팅이 바뀝니다.</p>
+<div id="leader"></div>
+<div id="ranks"></div>
+</aside>
+</div>
+</div>
+<div id="game" hidden>
+<div class="section-title game-head"><div><h1 id="gameTitle"></h1><div id="gameSubtitle"></div></div><button id="home" class="quiet">로비</button></div>
+<div class="play-layout">
+<section class="panel lane-panel">
+<canvas id="lane" width="760" height="680" role="img" aria-label="볼링 레인과 남아 있는 핀"></canvas>
+<div id="shotHud" class="notice" aria-live="polite"></div>
+<div class="controls">
+<label>조준 <output id="aimOut"></output><input id="aim" type="range" min="-115" max="115" value="-15"></label>
+<label>커브 <output id="curveOut"></output><input id="curve" type="range" min="-60" max="60" value="0"></label>
+</div>
+<div class="release"><div class="meter" aria-label="파워 게이지"><span></span><i id="needle"></i></div><output id="powerOut">72</output><button id="roll" class="primary">투구</button></div>
+<div class="actions subactions"><button id="replay" class="quiet" hidden>다시 연습</button><button id="leaveMatch" class="quiet" hidden>기권</button></div>
+</section>
+<aside>
+<section class="panel"><h2>점수표</h2><div id="scoreboard"></div><p id="result" aria-live="polite"></p></section>
+<section class="panel cup-panel" id="gameBracket" hidden><h2>토너먼트 대진표</h2><div id="bracket"></div></section>
+</aside>
+</div>
+</div>
+<div id="appStatus" role="status" aria-live="polite"></div>
+<button id="exitDeck" class="quiet">게임 종료</button></main>
+</div>
+<dialog id="instructions">
+<h2>게임 방법</h2>
+<ol>
+<li>조준 위치와 커브를 고릅니다. 점선으로 공의 예상 경로를 확인할 수 있어요.</li>
+<li>파워 바늘이 금색 구간에 왔을 때 <strong>투구</strong>를 누르세요. 키보드에서는 레인에 포커스를 둔 상태에서 스페이스로 던질 수 있어요.</li>
+<li>첫 공으로 10핀을 쓰러뜨리면 스트라이크(X), 두 공으로 10핀을 쓰러뜨리면 스페어(/)입니다. 각각 다음 두 공 또는 한 공의 핀 수가 보너스로 붙어요.</li>
+<li>3프레임 대전에서는 3번째 프레임부터, 정식 연습에서는 10번째 프레임부터 스트라이크·스페어 보너스 공을 던져요.</li>
+
+</ol>
+
+<form method="dialog"><button class="primary">닫기</button></form>
+</dialog>
+</body>
+</html>
