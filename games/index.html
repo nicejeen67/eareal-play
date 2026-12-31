@@ -107,7 +107,7 @@ main [hidden]{display:none!important}
 <div class="pd-tools" id="pd-tools">
 <button type="button" id="pd-join">회원가입</button>
 <button type="button" id="pd-in" class="pd-primary">로그인</button>
-<span id="pd-user" hidden></span><button type="button" id="pd-out" hidden>로그아웃</button>
+<button type="button" id="pd-admin" hidden>관리자</button><span id="pd-user" hidden></span><button type="button" id="pd-out" hidden>로그아웃</button>
 </div>
 </nav></header>
 <style>
@@ -201,6 +201,42 @@ main [hidden]{display:none!important}
 </section>
 <footer>어리얼의 틈은 온라인 테스트 중입니다. T-27은 설치 없이 바로 실행됩니다. 파시는 웹에서 로그인해 플레이하세요.</footer>
 </main>
+<style>
+#pd-admin{color:#c2fc69}#ops{width:min(740px,95vw);max-height:90dvh;padding:24px;overflow:auto}
+#ops [hidden]{display:none!important}#ops .op-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#ops h3{font-size:16px;margin:20px 0 8px}#ops p,#ops li{font-size:14px;line-height:1.7;overflow-wrap:anywhere;color:#c5ccdb;margin:6px 0}
+#ops input,#ops select{background:#10131c;color:white;border:1px solid #424959;border-radius:9px;padding:11px;font:inherit;max-width:100%;min-width:0}
+#ops input{flex:1}#ops button{background:#c2fc69;color:#141b0b;border-radius:9px;font-weight:700;padding:10px 15px;margin:0}
+#ops #ops-x{margin-left:auto;background:#313744;color:white}#ops #ops-reset{background:#ffcea3}
+#ops #ops-info{color:#c2fc69;margin-bottom:16px}#ops #ops-msg{color:#ffc094;display:block;margin:12px 0}
+#ops #ops-temp{background:#10131c;padding:12px;color:#c2fc69;overflow-wrap:anywhere;user-select:all}
+#ops ul{padding:0;list-style:none}#ops li{padding:8px 0;border-bottom:1px solid #343846}
+#ops label{display:grid;gap:4px;margin:10px 0;font-size:14px}#ops fieldset{border:0;margin:0;padding:0;min-width:0}
+#ops :disabled{opacity:.55;cursor:wait}#ops details{margin:10px 0;padding:12px;background:#10131c;border-radius:10px}
+#ops summary{cursor:pointer}#ops button:hover{filter:brightness(1.1)}
+@media(max-width:570px){.pd-tools:has(#pd-admin:not([hidden])){gap:10px}.pd-tools:has(#pd-admin:not([hidden])) #pd-user{display:none}#ops{padding:16px}}
+</style>
+<dialog id="ops" aria-labelledby="ops-title">
+<div class="op-row"><h2 id="ops-title">회원 관리</h2><button id="ops-x">닫기</button></div>
+<p id="ops-info">어리얼의 틈 · 회원 정보 조회</p>
+<fieldset id="ops-controls">
+<form id="ops-search" class="op-row"><input id="ops-id" aria-label="회원 아이디" placeholder="회원 아이디" required maxlength="24" autocomplete="off"><button>회원 조회</button></form>
+<div id="ops-panel" hidden>
+<h3 id="ops-target"></h3><div id="ops-bags"></div>
+<label>처리 사유 · 비밀번호나 개인정보는 입력하지 마세요<input id="ops-note" maxlength="160" placeholder="예) 고객 문의 124번 · 저장 오류 확인"></label>
+<h3>창고에 재지급</h3>
+<p>분실 내역을 확인한 뒤 지급하세요. 음식과 마법약을 한 번에 최대 10개까지 지급할 수 있습니다.</p>
+<label>캐릭터<select id="ops-player"></select></label>
+<label>아이템<select id="ops-item"></select></label>
+<div class="op-row"><label>수량<input type="number" min="1" max="10" value="1" id="ops-qty"></label><button id="ops-give">재지급</button></div>
+<h3>비밀번호 재발급</h3>
+<p>본인 확인 후에만 발급하세요. 기존 로그인은 종료되고 임시 비밀번호는 30분간 유효합니다.</p>
+<button id="ops-reset">임시 비밀번호 발급</button>
+</div>
+</fieldset>
+<output id="ops-msg" role="status"></output><div hidden id="ops-temp"></div>
+<h3 id="ops-hist">최근 처리 기록</h3><ul id="ops-list"></ul>
+</dialog>
 <dialog id="pd-dialog" aria-labelledby="pd-title">
 <div class="pd-head"><h2 id="pd-title">로그인</h2><button type="button" id="pd-close" aria-label="닫기">×</button></div>
 <p id="pd-hint">어리얼의 틈에서 사용하던 아이디로 로그인하세요.</p>
@@ -212,7 +248,7 @@ main [hidden]{display:none!important}
 <label>출생연도<input name="birth" type="number" min="1900" required placeholder="1990"></label>
 <label>휴대전화<input name="phone" type="tel" required maxlength="13" placeholder="010-0000-0000" autocomplete="tel"></label>
 <label>이메일<input name="email" type="email" required maxlength="160" placeholder="name@example.com" autocomplete="email"></label>
-<label>어리얼의 틈 첫 캐릭터<select name="role" required><option value="">캐릭터 선택</option><option value="assault">카이레온</option><option value="defense">브람가르</option><option value="control">도르바인</option><option value="rapid">세라엘</option><option value="support">루미에나</option></select></label>
+<p>본 서비스는 광고 수주로 운영하고 있기에 회원 여러분은 무료로 게임을 이용하실 수 있습니다.</p>
 </fieldset>
 <output id="pd-status" role="status"></output>
 <button class="pd-primary" id="pd-submit" type="submit" disabled>로그인</button>
@@ -326,6 +362,8 @@ let user=null,joining=false,busy=false,waiting=null,epoch=0;
 const message=t=>by('status').textContent=t;
 function render(me){
  user=me;
+ by('admin').hidden=me?.id!=='captain';
+ if(!me&&ops.open)ops.close();
  by('join').hidden=by('in').hidden=!!me;
  by('user').hidden=by('out').hidden=!me;
  by('user').textContent=me?me.id+' 님':'';
@@ -345,7 +383,7 @@ function mode(join){
  fields.namedItem('password').minLength=join?8:1;
  fields.namedItem('password').placeholder=join?'8자 이상':'비밀번호';
  fields.namedItem('id').placeholder=join?'영문 소문자, 숫자, 밑줄 3~24자':'아이디';
- by('hint').textContent=join?'어리얼의 틈과 함께 사용하는 계정을 만듭니다.':'어리얼의 틈에서 사용하던 아이디로 로그인하세요.';
+ by('hint').textContent=join?'게임에서 사용할 계정을 만드세요.':'어리얼의 틈에서 사용하던 아이디로 로그인하세요.';
  by('switch').textContent=join?'이미 계정이 있어요 · 로그인':'처음이신가요? 회원가입';
  if(!box.open)box.showModal();
  fields.namedItem('id').focus();
@@ -362,7 +400,8 @@ async function verify(){
  try{
    const me=await api('me');
    if(rev!==epoch)return false;
-   if(!me.id||me.mustChange)throw Error('어리얼의 틈에서 비밀번호 변경 후 로그인하세요.');
+   if(me.mustChange){location.assign('../');throw Error('새 비밀번호 설정 화면으로 이동합니다.')}
+   if(!me.id)throw Error('로그인 정보를 확인하세요.');
    render(me);return true;
  }catch(e){if(rev===epoch)render(null);throw e}
 }
@@ -383,7 +422,7 @@ form.onsubmit=async e=>{
  if(joining){
    if(!/^[a-z0-9_]{3,24}$/.test(data.id))return message('아이디는 영문 소문자, 숫자, 밑줄 3~24자로 입력하세요.');
    if(data.password!==data.confirmation)return message('비밀번호가 일치하지 않습니다.');
-   delete data.confirmation;data.birth=Number(data.birth);data.phone=data.phone.trim();data.email=data.email.trim();
+   data.role='assault';delete data.confirmation;data.birth=Number(data.birth);data.phone=data.phone.trim();data.email=data.email.trim();
  }
  lock(true);message(joining?'가입 처리 중…':'로그인 중…');epoch++;
  try{
@@ -410,12 +449,111 @@ for(const card of cards)card.addEventListener('click',async e=>{
  finally{lock(false)}
 });
 function restore(){
- if(busy)return;
+ if(busy||ops.open)return;
  render(null);
  verify().catch(()=>{by('note').textContent='로그인 상태를 확인하지 못했습니다. 다시 로그인하세요.'});
 }
 window.addEventListener('pageshow',e=>{if(e.persisted)restore()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!box.open)restore()});
+const ops=document.getElementById('ops'),o=id=>document.getElementById('ops-'+id);
+const items={"stepPotion":"공간 이동 마법약","twin":"쌍격의 영약","blink":"순간이동 시약","w1":"불씨 룬 기관포","w2":"달빛 조준포","w3":"포자 확산탄","w4":"가시 룬 범퍼","w5":"돌심장 대포","d1":"철편 전면 방패","d2":"정찰대 가죽 투구","d3":"겹쇠 장갑판","d4":"이끼 가죽 팔 보호대","d5":"진흙궤도 덮개","m1":"이끼 봉합액","m2":"맑은 샘 정화수","m3":"순간정지 마법약","m4":"바람 기름","m5":"불씨 차단액","f1":"햇밀 빵","f2":"달사과","f3":"흙뿌리 구이","f4":"꿀뿌리 비스킷","f5":"버섯 수프","g2w1":"서리 룬 연사포","g2w2":"별빛 관통포","g2w3":"바람매듭 폭렬탄","g2w4":"황동 룬 충각","g2w5":"수정축성포","g2d1":"바위 맹세 방패","g2d2":"은잎 정찰 투구","g2d3":"자수정 포탑 장갑판","g2d4":"황동 룬 팔 보호대","g2d5":"서리궤도 덮개","g2m1":"은잎 수복액","g2m2":"번개 촉진제","g2m3":"돌껍질 영약","g2m4":"해독 이슬","g2m5":"수정 보호액","g2f1":"서리배 절임","g2f2":"별콩 볶음","g2f3":"바람밀 전병","g2f4":"황동호두 과자","g2f5":"수정포도 젤리","g3w1":"그림자 추적 연사포","g3w2":"프리즘 광선포","g3w3":"균열 고리탄","g3w4":"용철 룬 건틀릿","g3w5":"천둥팔 포","g3w6":"달문양 검","g3w7":"균열석 도끼","g3d1":"용철 비늘 방패","g3d2":"사파이어 정찰 투구","g3d3":"용철 흉부 장갑판","g3d4":"용비늘 팔 방호구","g3d5":"중력 안정 각반","g3m1":"푸른 심장 수복액","g3m2":"프리즘 세척액","g3m3":"중력 고정제","g3m4":"용철 순환액","g3m5":"천둥 축전약","g3f1":"밤열매 파이","g3f2":"빛꿀 과일바","g3f3":"붉은 뿌리 스튜","g3f4":"용고추 꼬치","g3f5":"폭풍귤 절임","g4w1":"오로라 연사포","g4w2":"무월 표식포","g4w3":"유성 파편탄","g4w4":"빙룡 발톱","g4w5":"황혼 공명포","g4w6":"별빛 지팡이","g4w7":"질풍 원륜","g4d1":"오로라 방패","g4d2":"별철 투구","g4d3":"유성암 흉부 장갑판","g4d4":"황혼 공명 완갑","g4d5":"빙룡 각반","g4m1":"오로라 재생액","g4m2":"무월 정화약","g4m3":"유성 방호액","g4m4":"빙룡 혈청","g4m5":"황혼 보호액","g4f1":"북광 베리 잼","g4f2":"검은 밀 수프","g4f3":"유성버섯 구이","g4f4":"온기 생강차","g4f5":"황혼 열매 타르트","g5w1":"별무리 군집포","g5w2":"여명 관통광","g5w3":"쌍세계 붕괴탄","g5w4":"어리얼 단층검","g5w5":"틈의 심장포","g5d1":"쌍세계 방패","g5d2":"여명 왕관 투구","g5d3":"균열심장 장갑판","g5d4":"별무리 완갑","g5d5":"천공 날개 각반","g5m1":"별심장 영약","g5m2":"여명 정화수","g5m3":"쌍세계 보호약","g5m4":"단층 가속약","g5m5":"균열 심장 영약","g5f1":"천공 꿀빵","g5f2":"여명 과일 파르페","g5f3":"쌍세계 버섯 전골","g5f4":"용왕 고추구이","g5f5":"별의 만찬","relic_axe_1":"개척자의 손도끼","relic_axe_2":"은철 전투도끼","relic_axe_3":"왕실의 양날도끼","relic_axe_4":"빙하의 심판","relic_axe_5":"홍련의 불사조","relic_blade_1":"여행자의 단검","relic_blade_2":"은빛 장검","relic_blade_3":"왕가의 서약검","relic_blade_4":"폭풍의 뇌전검","relic_blade_5":"천익의 성검","relic_staff_1":"새싹 지팡이","relic_staff_2":"수정 가지","relic_staff_3":"황금빛 현자의 지팡이","relic_staff_4":"숲의 심장","relic_staff_5":"영원의 세계수","relic_bow_1":"사냥꾼의 활","relic_bow_2":"은월궁","relic_bow_3":"태양의 장궁","relic_bow_4":"별빛의 날개궁","relic_bow_5":"천상의 여명궁","relic_moon_1":"초승달 월륜","relic_moon_2":"은문 월륜","relic_moon_3":"황혼의 월륜","relic_moon_4":"자수정 월륜","relic_moon_5":"월식의 날개"},heroes={"assault":"카이레온","defense":"브람가르","control":"도르바인","rapid":"세라엘","support":"루미에나"};
+const nameOf=id=>Object.hasOwn(items,id)?items[id]:id;
+const roleOf=id=>heroes[id]||id;
+const opKey='sb_publishable_EgVso9yyYAL1l5eP9cN-yQ_Eg3Dt0_c';
+let target='',players=[],cycle=0;
+async function rpc(op,args={}){
+ const ticket=sessionStorage.getItem(key);
+ if(!ticket)throw Error('다시 로그인하세요.');
+ const r=await fetch('https://qmrllyxywogwwoenxajb.supabase.co/rest/v1/rpc/playdeck_ops_v1',{method:'POST',cache:'no-store',redirect:'error',headers:{apikey:opKey,'Content-Type':'application/json'},body:JSON.stringify({ticket,op,args})});
+ const value=await r.json();
+ if(!r.ok)throw Error(value.code==='P0001'?value.message:'작업을 완료하지 못했습니다. 처리 기록을 먼저 확인하세요.');
+ return value;
+}
+function clearOp(){
+ target='';players=[];o('panel').hidden=true;o('note').value='';
+ o('bags').replaceChildren();o('list').replaceChildren();o('player').replaceChildren();
+ o('temp').hidden=true;o('temp').textContent='';o('msg').textContent='';
+}
+function logRows(rows){
+ o('hist').textContent=target?target+' 처리 기록':'최근 처리 기록';
+ o('list').replaceChildren();
+ if(!rows.length)o('list').textContent='처리 기록이 없습니다.';
+ for(const row of rows){
+  const li=document.createElement('li');
+  const desc=row.action==='reset'?'임시 비밀번호 발급':'캐릭터 #'+row.player+' · '+nameOf(row.item)+' '+row.previous+' → '+row.resulting;
+  li.textContent=[new Date(row.created).toLocaleString('ko-KR'),row.target,desc,row.reason].join(' · ');
+  o('list').append(li);
+ }
+}
+async function operate(fn){
+ if(o('controls').disabled)return;
+ o('controls').disabled=true;o('msg').textContent='확인 중…';o('temp').hidden=true;o('temp').textContent='';
+ const seq=cycle;
+ try{await fn(seq)}catch(e){if(seq===cycle)o('msg').textContent=e.message}
+ finally{if(seq===cycle)o('controls').disabled=false}
+}
+by('admin').onclick=()=>{
+ clearOp();o('id').value='';o('info').textContent='관리자 권한 확인 중';ops.showModal();
+ operate(async seq=>{
+  const data=await rpc('overview');if(seq!==cycle)return;
+  o('info').textContent='어리얼의 틈 · 회원 '+data.members+'명 · 캐릭터 '+data.players+'개';
+  logRows(data.history);o('msg').textContent='';
+ });
+};
+o('x').onclick=()=>ops.close();
+ops.onclose=()=>{cycle++;clearOp();o('controls').disabled=false;o('id').value=''};
+for(const [id,name] of Object.entries(items))if(/^(g[2-5])?[fm][1-5]$/.test(id))o('item').add(new Option(name+' · '+id,id));
+async function lookup(id,seq){
+ clearOp();const data=await rpc('lookup',{target:id});if(seq!==cycle)return;
+ target=data.target;players=data.players;
+ o('panel').hidden=false;o('target').textContent=target+' · 캐릭터 '+players.length+'개';
+ o('reset').hidden=target==='captain';o('give').hidden=!players.length;
+ for(const p of players){
+  const title=roleOf(p.role)+' #'+p.id;
+  o('player').add(new Option(title,p.id));
+  const details=document.createElement('details'),summary=document.createElement('summary');
+  summary.textContent=title+' · 최고 '+p.highest_stage+'단계 · '+Number(p.coins).toLocaleString()+' 코인';
+  details.append(summary);
+  for(const line of ['가방 · '+(p.inventory||[]).filter(Boolean).map(v=>nameOf(v.id)+' ×'+v.quantity).join(', '),'창고 · '+Object.entries(p.armory||{}).map(([k,v])=>nameOf(k)+' ×'+v).join(', ')]){
+    const text=document.createElement('p');text.textContent=line;details.append(text);
+  }
+  o('bags').append(details);
+ }
+ logRows(data.history);o('msg').textContent='';
+}
+o('search').onsubmit=e=>{e.preventDefault();operate(seq=>lookup(o('id').value.trim().toLowerCase(),seq))};
+o('id').oninput=()=>{if(target)clearOp()};
+const hexOp=b=>Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');
+async function issue(reset,seq){
+ const reason=o('note').value.trim();
+ if(!target||reason.length<3)throw Error('회원 조회 후 처리 사유를 3자 이상 입력하세요.');
+ const req={target,reason,request:crypto.randomUUID()};
+ let temporary;
+ if(reset){
+  if(!confirm(target+' 회원의 본인 확인을 마쳤나요? 기존 비밀번호와 모든 로그인 세션을 만료하고 임시 비밀번호를 발급합니다.')){o('msg').textContent='취소했습니다.';return}
+  temporary='E-'+hexOp(crypto.getRandomValues(new Uint8Array(14)));
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  const passwordKey=await crypto.subtle.importKey('raw',new TextEncoder().encode(temporary),'PBKDF2',false,['deriveBits']);
+  req.record=hexOp(salt)+':'+hexOp(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},passwordKey,256));
+ }else{
+  const p=players.find(v=>v.id===Number(o('player').value)),item=o('item').value,qty=Number(o('qty').value);
+  if(!p||!Number.isInteger(qty)||qty<1||qty>10)throw Error('캐릭터와 수량을 확인하세요.');
+  Object.assign(req,{player:p.id,item,qty,previous:p.armory[item]||0});
+  if(!confirm(target+' · '+roleOf(p.role)+' 창고에 '+nameOf(item)+' '+qty+'개를 재지급할까요? 현재 '+req.previous+'개입니다.')){o('msg').textContent='취소했습니다.';return}
+ }
+ if(seq!==cycle)return;
+ await rpc(reset?'reset':'restore',req);
+ if(seq!==cycle)return;
+ if(reset){
+   o('note').value='';o('msg').textContent='발급 완료 · 임시 비밀번호는 지금만 표시됩니다. 회원에게 안전하게 전달하세요.';
+   o('temp').textContent=temporary;o('temp').hidden=false;
+   setTimeout(()=>{if(seq===cycle&&o('temp').textContent===temporary){o('temp').textContent='';o('temp').hidden=true}},60000);
+ }else{
+   await lookup(req.target,seq);if(seq===cycle)o('msg').textContent='창고에 재지급했습니다.';
+ }
+}
+o('give').onclick=()=>operate(seq=>issue(false,seq));
+o('reset').onclick=()=>operate(seq=>issue(true,seq));
 lock(false);restore();
 </script>
 </html>

@@ -337,9 +337,9 @@ function roleFields(where,detail,used=[]){
 }
 function lobby(){
     screen('lobby');
-    notice('lobby-title',me.testTravel?'테스트할 캐릭터 선택':'플레이어 선택');
+    notice('lobby-title',me.testTravel?'테스트할 캐릭터 선택':'캐릭터 선택');
     notice('lobby-status','');
-    if(!me.players.some(p=>p.id===selected))selected=me.testTravel?null:me.players[0]?.id;
+    if(!me.players.some(p=>p.id===selected))selected=null;
     $('players').replaceChildren();
     for(const p of me.players){
         const role=roles[p.role];const button=node('button');button.type='button';button.className='role';
@@ -358,7 +358,7 @@ function lobby(){
     preBattleWeapons($('lobby-weapons'),current,me.weaponStock?.[current?.id]);
     $('start-stage').disabled=$('lobby-buy').disabled=!current;
     $('start-stage').textContent='개인 정비 대기실 · '+(current?.stage??1)+'단계';
-    if(me.testTravel&&!current)$('start-stage').textContent='캐릭터를 선택하세요';
+    if(!current)$('start-stage').textContent='캐릭터를 선택하세요';
     $('add-panel').hidden=me.testTravel||me.players.length>=3;$('add-panel').open=false;
     roleFields('add-roles','add-detail',me.players.map(p=>p.role));
 }
@@ -366,14 +366,15 @@ async function refreshAccount(enterBattle=false){
     me=await api('/me');
     if(!me.armoryEquipment)return returnToLogin('무기고 업데이트를 적용하려면 운영자에게 서버 업데이트를 요청하세요.');
     if(me.mustChange){passwordPanel(true);return;}
-    if(enterBattle){
-        let last;
-        try{last=localStorage.getItem('eareal.last.'+me.id);}catch{}
-        selected=me.players.find(p=>String(p.id)===last)?.id??me.players[0]?.id;
-    }
+    selected=null;
     lobby();
-    if(enterBattle&&selected)await start(false,true);
-    else if(enterBattle)notice('lobby-status','개인 정비 대기실에 입장하려면 캐릭터를 추가하세요.');
+    if(!me.players.length){
+        $('add-panel').open=true;
+        notice('lobby-status','첫 캐릭터를 선택해 추가하세요.');
+    }else{
+        notice('lobby-status','캐릭터를 고른 뒤 개인 정비 대기실로 입장하세요.'+(me.players.length<3&&!me.testTravel?' 다른 캐릭터는 아래에서 추가할 수 있습니다.':''));
+        if(me.players.length===1&&!me.testTravel)$('add-panel').open=true;
+    }
 }
 function passwordPanel(required){
     screen('password-panel');
@@ -458,11 +459,11 @@ $('signup').addEventListener('submit',async event=>{
     notice('auth-status','가입 신청을 보내는 중입니다.');
     try{
         const data=Object.fromEntries(fields);
-        data.birth=Number(data.birth);
+        data.role='assault';data.birth=Number(data.birth);
         for(const field of ['phone','email'])data[field]=data[field].trim();
         const result=await api('/register',data);
         history.replaceState(null,'',result.signedIn?'./':'./?login=1');
-        event.target.reset();roleFields('signup-roles','signup-detail');authMode(true);
+        event.target.reset();authMode(true);
         if(result.signedIn){
             await refreshAccount(true);
         }else notice('auth-status',result.message??'가입이 완료되었습니다. 로그인해 주세요.');
@@ -4689,7 +4690,7 @@ setInterval(async()=>{
     }
     catch(e){sessionError(e);}
 },8000);
-roleFields('signup-roles','signup-detail');
+
 document.documentElement.classList.add('auth-ready');
 requestAnimationFrame(tick);
 const entry=new URLSearchParams(location.search);

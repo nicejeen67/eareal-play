@@ -16,7 +16,7 @@ if (location.protocol === 'file:') {
 <link rel="stylesheet" href="./evolution.css">
 <link rel="stylesheet" href="./battle.css?v=chat3">
 <link rel="stylesheet" href="./ready.css?v=room1">
-<script type="module" src="./game.js?v=field32"></script>
+<script type="module" src="./game.js?v=selection33"></script>
 <style>
 #battle .stats .mana,#battle .hud-toggle{display:none}
 @media(max-width:850px),(max-height:500px),(pointer:coarse){
@@ -85,8 +85,8 @@ if (location.protocol === 'file:') {
     <label class="signup-row">휴대전화 <input name="phone" type="tel" required maxlength="13" placeholder="010-0000-0000"></label>
     <label class="signup-row">이메일 <input name="email" type="email" required maxlength="160" placeholder="sample@example.com"></label>
    </div>
-   <fieldset><legend>플레이어 선택 · 1단계</legend><div class="roles" id="signup-roles"></div><div id="signup-detail" class="muted" aria-live="polite"></div><section id="signup-evolution" class="evolution-gallery" hidden></section></fieldset>
-   <button class="primary" type="submit">가입하고 게임 시작</button>
+   <p class="muted">본 서비스는 광고 수주로 운영하고 있기에 회원 여러분은 무료로 게임을 이용하실 수 있습니다.</p>
+   <button class="primary" type="submit">회원가입</button>
  </form>
  <p class="muted">테스트 중에는 예시 개인정보를 사용하세요.</p>
  <p id="auth-status" class="notice" role="status"></p>
@@ -112,7 +112,7 @@ if (location.protocol === 'file:') {
  <div id="lobby-weapons" hidden></div><div id="lobby-detail" class="muted" role="status"></div>
  <button type="button" id="start-stage" class="primary" disabled>출전 준비</button>
  <button type="button" id="lobby-buy" disabled>전장 매장 바로가기</button>
- <details id="add-panel"><summary>플레이어 추가</summary><form id="add-player"><fieldset>
+ <details id="add-panel"><summary>다른 캐릭터 추가</summary><form id="add-player"><fieldset>
  <legend>플레이어 선택 · 1단계</legend><div class="roles" id="add-roles"></div><div class="muted" id="add-detail" aria-live="polite"></div></fieldset>
  <button type="submit">추가</button></form></details>
  <p id="lobby-status" class="notice" role="status"></p>
