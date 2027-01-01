@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#121631">
+<title>달빛 배달부 | Moonlight Courier</title>
+<style>
+:root{color-scheme:dark;--ink:#f9eddb;--dim:#c6cbe7;--gold:#ffdb95;--line:#4a5075;--back:#121631}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 24% 15%,#2e315c 0,transparent 53%),radial-gradient(ellipse at 86% 75%,#29223e 0,transparent 52%),#11142a;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+button{font:inherit;cursor:pointer;color:inherit;touch-action:manipulation}
+button:focus-visible{outline:3px solid #fff1b3;outline-offset:3px}
+[hidden]{display:none!important}
+.shell{max-width:1070px;margin:0 auto;padding:18px 30px 30px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:12px;border-bottom:1px solid #555575;margin-bottom:21px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:750}
+.brand b{display:grid;place-items:center;width:34px;height:34px;border:1px solid #b69769;border-radius:50%;color:var(--gold);font-size:21px}
+.btn{background:#272b4a;border:1px solid #5b608a;padding:6px 13px;border-radius:11px;font-size:14px;font-weight:720}
+.btn:hover{background:#373d68}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.58fr);gap:35px;align-items:start}
+.intro{padding-top:14px;min-width:0}
+h1{margin:0;color:var(--ink);font-size:clamp(37px,5.6vw,72px);line-height:1.09;font-weight:870;letter-spacing:-.087em;word-break:keep-all}
+h1 span{color:var(--gold);display:block}
+.intro p{margin:15px 0 22px;color:var(--dim);word-break:keep-all}
+.route{border-top:1px solid var(--line);margin:0;padding:13px 0 0;list-style:none;display:grid;gap:8px}
+.route li{display:flex;gap:9px;align-items:center;color:#d5d8ef;padding:8px 12px;border:1px solid #474c72;border-radius:11px;background:#1f2442}
+.route [aria-current]{color:#ffe3a8;border-color:#a8855e;background:#383047}
+.star{font-size:19px;line-height:1;color:var(--gold)}
+.game{padding:12px;border:1px solid #505780;background:#191e3a;border-radius:20px;box-shadow:0 22px 75px #080a1b7d;min-width:0}
+.hud{display:grid;grid-template-columns:.95fr 1fr 1.15fr 1fr;gap:6px;margin-bottom:9px}
+.metric{padding:6px 8px;background:#242a4b;border:1px solid #444b73;border-radius:10px;min-width:0;text-align:center}
+.metric span{display:block;font-size:13px;color:var(--dim);white-space:nowrap}
+.metric strong{display:block;font-size:clamp(14px,2.1vw,20px);line-height:1.3;font-variant-numeric:tabular-nums;white-space:nowrap}
+#health{color:#ffadbb;font-size:clamp(13px,2vw,19px);letter-spacing:.07em}
+.field{position:relative;border-radius:13px;overflow:hidden;border:1px solid #535a80;background:#17223e}
+canvas{display:block;width:100%;height:auto;aspect-ratio:500/465}
+.overlay{position:absolute;inset:0;display:grid;place-items:center;padding:11px;background:#10132a97}
+.card{width:min(335px,100%);padding:19px 16px 17px;background:#171e3beF;border:1px solid #93816f;border-radius:16px;text-align:center;box-shadow:0 13px 40px #080b21a6}
+.card h2{margin:0 0 8px;font-size:clamp(21px,4vw,30px);line-height:1.2;letter-spacing:-.05em}
+.card p{margin:0 0 14px;color:#d9ddef;word-break:keep-all;font-size:15px}
+.gold{color:#261e36;background:var(--gold);border:0;border-radius:10px;font-weight:850;padding:9px 17px}
+.gold:hover{background:#ffeab9}
+.controls{margin-top:9px;display:grid;grid-template-columns:1fr auto 1fr;gap:8px}
+.move{padding:7px 4px;font-weight:850;min-height:45px}
+.move b{color:var(--gold);margin:0 4px}
+.move:disabled,.btn:disabled{opacity:.5;cursor:default}
+.footer{display:flex;justify-content:space-between;gap:8px;margin-top:9px;color:#cad0eb;font-size:13px;align-items:start}
+#best{white-space:nowrap;color:var(--gold)}
+dialog{border:1px solid #86796f;border-radius:17px;width:min(420px,calc(100% - 30px));padding:20px;color:var(--ink);background:#1a213f}
+dialog::backdrop{background:#0b1025d9}
+dialog h2{margin:0 0 8px}
+dialog ul{padding-left:21px}
+dialog li{margin:6px 0}
+@media(max-width:740px){.shell{padding:10px 11px 20px;max-width:540px}.top{padding-bottom:8px;margin-bottom:8px}.layout{grid-template-columns:1fr;gap:8px}.intro{padding:0}h1{font-size:clamp(28px,7vw,40px)}h1 span{display:inline}.intro p{margin:4px 0;font-size:14px}.route{display:none}.game{padding:7px;border-radius:14px}.metric{padding:5px 3px}.metric span{font-size:12px}.card{padding:14px 11px}.footer{font-size:12px}.move{min-height:44px}}
+
+/* Translucent panels over the moonlit gradient mesh */
+body{background:
+  radial-gradient(ellipse at 12% 4%,#74649d5c 0,transparent 48%),
+  radial-gradient(ellipse at 85% 4%,#366b9a65 0,transparent 46%),
+  radial-gradient(ellipse at 14% 80%,#3c7d8259 0,transparent 48%),
+  radial-gradient(ellipse at 92% 88%,#80538c58 0,transparent 44%),
+  #14172e;background-attachment:fixed}
+.english{margin-top:9px;color:#e5d2b7;font-family:Georgia,serif;font-size:clamp(16px,3vw,23px);letter-spacing:.055em}
+.game,.card,dialog{background:linear-gradient(146deg,#c4d4ff18,#29334d09),#161b36bd;backdrop-filter:blur(15px);border-color:#c1cbff4b;box-shadow:inset 0 1px #f2f0ff24,0 16px 38px #090b2277}
+.metric,.route li,.btn{background:linear-gradient(147deg,#a8bbef22,#bac6ff09);border-color:#b6c4ff45;box-shadow:inset 0 1px #f0ecff16}
+.btn:hover:not(:disabled){background:#899ce646}
+.card{background:linear-gradient(145deg,#42496be8,#222943ee);border-color:#ffe2ad7a}
+.gold{background:linear-gradient(145deg,#ffedb6,#eeb782);box-shadow:inset 0 1px #fff4d7,0 6px 15px #1b16346b}
+.gold:hover{background:#fff0bb}
+.route{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.route li{padding:6px 8px;min-height:38px;font-size:14px;gap:5px;word-break:keep-all}
+.route [aria-current]{background:#f7cc8633;border-color:#f1ca8799}
+.route-status{display:flex;justify-content:space-between;gap:10px;padding:0 4px 7px;color:#cdd9ee;font-size:13px}
+.route-status strong{color:#ffe0a7}
+@media(max-width:740px){.english{margin-top:2px;font-size:15px}.route-status{padding-bottom:5px}}
+</style>
+</head>
+<body>
+<div class="shell">
+<header class="top"><div class="brand"><b aria-hidden="true">☾</b> 달빛 배달부</div><button type="button" class="btn" id="help">게임 방법</button></header>
+<main class="layout">
+<section class="intro" aria-labelledby="title">
+<h1 id="title">달빛 <span>배달부</span></h1>
+<div class="english" lang="en">Moonlight Courier</div>
+<p>별 편지를 주워 우체통에 넣으세요.<br>길을 막는 돌과 물웅덩이를 피해 열 개의 배달길을 달려요.</p>
+<ol class="route" id="routes" aria-label="배달 경로"></ol>
+</section>
+<section class="game" aria-label="달빛 배달부 게임">
+<div class="hud">
+<div class="metric"><span>배달</span><strong id="deliveries">0 / 12</strong></div>
+<div class="metric"><span>편지 가방</span><strong id="bag">비어 있음</strong></div>
+<div class="metric"><span>남은 체력</span><strong id="health" aria-label="체력 3">♥♥♥</strong></div>
+<div class="metric"><span>점수</span><strong id="score">0</strong></div>
+</div>
+<div class="route-status"><strong id="routeName"></strong><span id="routeCount"></span></div>
+<div class="field">
+<canvas id="road" width="1000" height="930" role="img" aria-label="세 갈래 달빛 배달길"></canvas>
+<div class="overlay" id="overlay">
+<div class="card">
+<h2 id="panelTitle">초승달 골목</h2>
+<p id="panelText">방향키나 화면 버튼으로 이동하세요. 별 편지를 챙긴 뒤 우체통이 있는 길로 들어가면 배달됩니다.</p>
+<button class="gold" type="button" id="primary">배달 시작</button>
+</div>
+</div>
+</div>
+<div class="controls">
+<button type="button" class="btn move" id="left"><b aria-hidden="true">◀</b> 왼쪽</button>
+<button type="button" class="btn" id="pause" disabled>일시정지</button>
+<button type="button" class="btn move" id="right">오른쪽 <b aria-hidden="true">▶</b></button>
+</div>
+<div class="footer"><span id="status" aria-live="polite">별 편지 3통을 배달하세요.</span><span id="best"></span></div>
+</section>
+</main>
+</div>
+<dialog id="guide">
+<h2>게임 방법</h2>
+<ul>
+<li><strong>이동</strong> · ← → 방향키 또는 화면의 왼쪽·오른쪽 버튼으로 한 줄씩 이동합니다.</li>
+<li><strong>배달</strong> · 별 편지는 한 통씩 들 수 있어요. 편지를 든 채 우체통이 내려오는 줄에 들어가면 자동으로 배달합니다.</li>
+<li><strong>장애물</strong> · 돌과 물웅덩이에 닿으면 체력이 하나 줄어듭니다. 편지와 우체통을 지나쳐도 다음 기회가 옵니다.</li>
+<li><strong>일시정지</strong> · 스페이스 또는 일시정지 버튼을 누르세요.</li>
+</ul>
+<button class="gold" type="button" id="closeGuide">돌아가기</button>
+</dialog>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const levels=[
+  {name:'초승달 골목',goal:12,speed:273,interval:0.520439231,startDelay:0.537436033,sky:'#171a36',ground:'#24434b',roofs:'#845289',setting:'village'},
+  {name:'반딧불 숲길',goal:12,speed:293.8,interval:0.483186154,startDelay:0.539958141,sky:'#151c37',ground:'#24493b',roofs:'#6974a3',setting:'forest'},
+  {name:'은빛 나루터',goal:16,speed:314.6,interval:0.456293846,startDelay:0.513985464,sky:'#162f4b',ground:'#29576c',roofs:'#7286b0',setting:'water'},
+  {name:'별꽃 들판',goal:16,speed:335.4,interval:0.43059,startDelay:0.504115242,sky:'#2b2144',ground:'#51495b',roofs:'#a56796',setting:'flowers'},
+  {name:'바람 풍차길',goal:16,speed:356.2,interval:0.411005385,startDelay:0.476698168,sky:'#292848',ground:'#495048',roofs:'#9b755a',setting:'windmills'},
+  {name:'등불 시장',goal:20,speed:377,interval:0.392148462,startDelay:0.460902139,sky:'#292444',ground:'#504458',roofs:'#b05f75',setting:'market'},
+  {name:'안개 다리',goal:20,speed:397.8,interval:0.373906154,startDelay:0.454902371,sky:'#2d3652',ground:'#465c69',roofs:'#8798ac',setting:'bridge'},
+  {name:'소원 등대',goal:20,speed:418.6,interval:0.361203846,startDelay:0.427138302,sky:'#1b284e',ground:'#374b69',roofs:'#8e7dae',setting:'lighthouse'},
+  {name:'별빛 항구',goal:24,speed:439.4,interval:0.348884615,startDelay:0.406919335,sky:'#1f3254',ground:'#274b61',roofs:'#9d74b6',setting:'harbor'},
+  {name:'보름달 언덕',goal:24,speed:460.2,interval:0.336896923,startDelay:0.393220555,sky:'#292345',ground:'#4d365d',roofs:'#a975a9',setting:'hill'}
+];
+const patterns=[
+  [1,0,2,0], [2,1,0,2], [0,2,1,1], [1,2,0,1], [2,0,1,2], [0,1,2,0],
+  [1,1,0,0], [2,0,2,1], [0,0,2,2], [2,2,1,0]
+];
+const width=500, height=465, playerY=387, horizon=115;
+const road=byId('road'), ctx=road.getContext('2d');
+ctx.setTransform(2,0,0,2,0,0);
+const routeLabels=levels.map(level=>{
+  const label=document.createElement('li');
+  const icon=document.createElement('span');
+  icon.className='star';
+  icon.setAttribute('aria-hidden','true');
+  icon.textContent='✧';
+  label.append(icon,level.name);
+  byId('routes').append(label);
+  return label;
+});
+const stageButton=byId('primary');
+const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const bestKey='moonlight-courier-best-v1';
+let best=readBest();
+let stage=0, score=0, checkpoint=0, deliveries=0, hp=3, mail=false;
+let mode='ready', lane=1, position=1, clock=0, distance=0, nextRow=levels[stage].startDelay;
+let rowNumber=0, objects=[], particles=[], hurtUntil=0, lastFrame=0, overlayAction;
+function readBest(){
+  try {return Math.min(99999999,Math.max(0,Number(localStorage.getItem(bestKey))||0));}
+  catch {return 0;}
+}
+function updateHud(){
+  if(score>best){
+    best=score;
+    try {localStorage.setItem(bestKey,String(best));} catch {}
+  }
+  byId('deliveries').textContent=deliveries+' / '+levels[stage].goal;
+  byId('bag').textContent=mail?'✉ 편지 1통':'비어 있음';
+  byId('health').textContent='♥'.repeat(hp)+'♡'.repeat(3-hp);
+  byId('health').setAttribute('aria-label','체력 '+hp);
+  byId('score').textContent=score.toLocaleString('ko-KR');
+  byId('best').textContent='최고 '+best.toLocaleString('ko-KR')+'점';
+}
+function announce(message){byId('status').textContent=message;}
+function updateControls(){
+  const running=mode==='running';
+  byId('pause').disabled=!running;
+  byId('left').disabled=!running;
+  byId('right').disabled=!running;
+}
+function panel(title,description,action,callback,focus=true){
+  byId('panelTitle').textContent=title;
+  byId('panelText').textContent=description;
+  stageButton.textContent=action;
+  overlayAction=callback;
+  byId('overlay').hidden=false;
+  updateControls();
+  if(focus) stageButton.focus({preventScroll:true});
+}
+function reset(level,priorScore){
+  stage=level;
+  checkpoint=priorScore;
+  score=priorScore;
+  deliveries=0; hp=3; mail=false;
+  lane=position=1;
+  clock=distance=rowNumber=hurtUntil=0;
+  nextRow=levels[stage].startDelay;
+  objects=[];particles=[];
+  routeLabels.forEach((label,i)=>{
+    if(i===stage) label.setAttribute('aria-current','step');
+    else label.removeAttribute('aria-current');
+  });
+  byId('routeName').textContent=levels[stage].name;
+  byId('routeCount').textContent=(stage+1)+' / '+levels.length+' 배달길';
+  announce(levels[stage].name+' · 별 편지 '+levels[stage].goal+'통을 배달하세요.');
+  updateHud();
+}
+function run(){
+  mode='running';
+  byId('overlay').hidden=true;
+  updateControls();
+  road.tabIndex=0;
+  road.focus({preventScroll:true});
+}
+function pause(){
+  if(mode!=='running') return;
+  mode='paused';
+  panel('잠깐 쉬어가기','현재 배달 위치에서 이어서 달릴 수 있어요.','계속 배달',run);
+}
+function finishStage(){
+  mode='finished';
+  const final=stage===levels.length-1;
+  announce(levels[stage].name+' 배달 완료.');
+  panel(final?'모든 편지를 배달했어요!':'배달길 완료!',
+    final?'열 개 배달길의 편지를 모두 전했어요. 최종 점수 '+score.toLocaleString('ko-KR')+'점.':levels[stage+1].name+'으로 출발할 준비가 됐어요.',
+    final?'처음부터 플레이':'다음 배달길',()=>{
+      reset(final?0:stage+1,final?0:score);
+      run();
+    });
+}
+function fail(){
+  mode='finished';
+  announce('체력을 모두 사용했어요.');
+  panel('오늘의 배달은 여기까지','이번 배달길에서 '+deliveries+'통. 다시 달려 남은 편지를 전해 보세요.','다시 도전',()=>{
+    reset(stage,checkpoint);
+    run();
+  });
+}
+function move(delta){
+  if(mode==='running') lane=Math.max(0,Math.min(2,lane+delta));
+}
+function spawnRow(){
+  const slot=rowNumber%4;
+  const episode=Math.floor(rowNumber/4);
+  const [letter,rock,box,puddle]=patterns[(episode+stage)%patterns.length];
+  const y=horizon-10;
+  const put=(type,line)=>objects.push({type,lane:line,y,used:false});
+  if(slot===0){
+    put('letter',letter);
+    put('rock',(letter+1+episode%2)%3);
+  }else if(slot===1){
+    put('rock',rock);
+    if(stage>=1) put('puddle',(rock+1+episode%2)%3);
+  }else if(slot===2){
+    put('box',box);
+    put('puddle',(box+2-episode%2)%3);
+  }else{
+    put('puddle',puddle);
+    if(stage>=3) put('rock',(puddle+2-episode%2)%3);
+  }
+  rowNumber++;
+}
+function collide(item){
+  if(item.type==='letter'){
+    if(mail) return;
+    item.used=true;
+    mail=true;
+    announce('별 편지를 주웠어요. 우체통으로 달리세요!');
+    burst(item.lane,'#ffde95');
+  }else if(item.type==='box'){
+    if(!mail) return;
+    item.used=true;
+    mail=false;
+    deliveries++;
+    score+=100;
+    announce('배달 성공! '+deliveries+' / '+levels[stage].goal+'통.');
+    burst(item.lane,'#f8d48c');
+    if(deliveries===levels[stage].goal) finishStage();
+  }else if(clock>=hurtUntil){
+    item.used=true;
+    hp--;
+    hurtUntil=clock+.65;
+    announce('장애물에 부딪혔어요. 남은 체력 '+hp+'.');
+    burst(item.lane,'#ffa6bb');
+    if(hp===0) fail();
+  }
+  updateHud();
+}
+function update(dt){
+  const level=levels[stage];
+  clock+=dt;
+  distance+=dt*level.speed;
+  position+=(lane-position)*Math.min(1,dt*17);
+  while(clock>=nextRow){
+    spawnRow();
+    nextRow+=level.interval;
+  }
+  for(const item of objects){
+    item.y+=dt*level.speed;
+    if(!item.used && Math.abs(item.y-playerY)<18 && Math.abs(item.lane-position)<.36) collide(item);
+    if(mode!=='running') break;
+  }
+  objects=objects.filter(item=>!item.used && item.y<height+55);
+  for(const spark of particles){
+    spark.x+=spark.vx*dt;
+    spark.y+=spark.vy*dt;
+    spark.life-=dt;
+  }
+  particles=particles.filter(spark=>spark.life>0);
+}
+function ellipse(x,y,a,b,color){
+  ctx.fillStyle=color;
+  ctx.beginPath();
+  ctx.ellipse(x,y,a,b,0,0,Math.PI*2);
+  ctx.fill();
+}
+function poly(points,color){
+  ctx.fillStyle=color;
+  ctx.beginPath();
+  ctx.moveTo(...points[0]);
+  for(const point of points.slice(1)) ctx.lineTo(...point);
+  ctx.closePath();
+  ctx.fill();
+}
+function stroke(points,color,weight){
+  ctx.strokeStyle=color;
+  ctx.lineWidth=weight;
+  ctx.lineCap='round';
+  ctx.lineJoin='round';
+  ctx.beginPath();
+  ctx.moveTo(...points[0]);
+  for(const point of points.slice(1)) ctx.lineTo(...point);
+  ctx.stroke();
+}
+function round(x,y,w,h,r,color){
+  ctx.fillStyle=color;
+  ctx.beginPath();
+  ctx.roundRect(x,y,w,h,r);
+  ctx.fill();
+}
+function star(x,y,r,color){
+  poly([[x,y-r],[x+r*.25,y-r*.25],[x+r,y],[x+r*.25,y+r*.25],[x,y+r],[x-r*.25,y+r*.25],[x-r,y],[x-r*.25,y-r*.25]],color);
+}
+function groundProgress(y){return Math.max(0,(y-horizon)/(height-horizon));}
+function roadSpan(y){return 38+130*groundProgress(y);}
+function laneX(line,y){return width/2+(line-1)*roadSpan(y)*2/3;}
+function burst(line,color){
+  if(reduceMotion) return;
+  for(let i=0;i<12;i++){
+    const angle=i*Math.PI/6, speed=30+(i%4)*21;
+    particles.push({color,x:laneX(line,playerY),y:playerY,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,life:.48});
+  }
+}
+function house(x,y,s,flip){
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(s*flip,s);
+  ellipse(0,5,26,8,'#111a31aa');
+  round(-19,-33,38,38,3,'#394364');
+  round(-19,-29,34,5,2,'#515274');
+  poly([[-26,-28],[0,-56],[24,-28]],levels[stage].roofs);
+  stroke([[-26,-28],[0,-56],[24,-28]],'#c298be',2);
+  round(-12,-21,10,12,2,'#ffce81');
+  stroke([[-7,-21],[-7,-9]],'#8e6066',1);
+  round(3,-17,10,22,2,'#202947');
+  ctx.restore();
+}
+function pine(x,y,s){
+  ctx.save();ctx.translate(x,y);ctx.scale(s,s);
+  ellipse(0,1,20,6,'#121931a0');
+  round(-3,-12,6,16,2,'#635367');
+  poly([[-19,-7],[0,-41],[19,-7]],'#213c51');
+  poly([[-15,-18],[0,-50],[15,-18]],'#345465');
+  stroke([[-10,-26],[0,-48]],'#698393',1.6);
+  ctx.restore();
+}
+function sceneryItem(setting,i,x,y,s,sign){
+  if(setting==='village' || setting==='hill'){
+    if(i%3===0) house(x,y,s,sign);
+    else pine(x,y,s);
+    return;
+  }
+  if(setting==='forest'){
+    pine(x,y,s*1.24);
+    return;
+  }
+  ctx.save();ctx.translate(x,y);ctx.scale(s*sign,s);
+  if(setting==='water' || setting==='harbor'){
+    ellipse(0,-2,28,9,'#18354d');
+    stroke([[-26,2],[-5,4],[19,2]],'#a0d5e6',1.5);
+    poly([[-17,-6],[18,-6],[10,3],[-11,3]],'#9c6380');
+    if(setting==='harbor'){
+      stroke([[0,-6],[0,-36]],'#fae3ba',2);
+      poly([[2,-34],[17,-11],[2,-11]],'#e4c4cf');
+    }
+  }else if(setting==='flowers'){
+    for(let j=0;j<4;j++){
+      const px=-16+j*9, h=10+(i+j*3)%13;
+      stroke([[px,3],[px,-h]],'#94aa86',2);
+      star(px,-h,5,['#f5c0a9','#ead4fc','#ffdb94'][j%3]);
+    }
+  }else if(setting==='windmills'){
+    poly([[-11,4],[-7,-42],[7,-42],[11,4]],'#b6918d');
+    for(let j=0;j<4;j++){
+      const angle=j*Math.PI/2+.67+distance*.002;
+      const dx=Math.cos(angle),dy=Math.sin(angle);
+      stroke([[0,-39],[dx*23,-39+dy*23]],'#f0d9bd',3);
+    }
+    ellipse(0,-39,3.5,3.5,'#ffe2af');
+  }else if(setting==='market'){
+    round(-20,-16,40,19,3,'#68516b');
+    poly([[-23,-16],[-13,-32],[14,-32],[24,-16]],'#c78095');
+    stroke([[-5,-31],[-9,-16]],'#ffe2ad',4);
+    stroke([[5,-31],[8,-16]],'#ffe2ad',4);
+    star(17,-8,6,'#ffda88');
+  }else if(setting==='bridge'){
+    round(-21,-19,42,5,2,'#a8b7d2');
+    round(-18,-25,4,30,2,'#818da9');
+    round(13,-25,4,30,2,'#818da9');
+    ellipse(0,10,27,7,'#91aac638');
+  }else if(setting==='lighthouse'){
+    poly([[-11,5],[-7,-47],[7,-47],[11,5]],'#e3c3bd');
+    poly([[-9,-19],[-8,-31],[8,-31],[9,-19]],'#b67792');
+    round(-10,-52,20,13,3,'#565275');
+    star(0,-48,8,'#ffe59b');
+  }
+  ctx.restore();
+}
+function drawBackground(){
+  const scene=levels[stage];
+  const sky=ctx.createLinearGradient(0,0,0,height);
+  sky.addColorStop(0,scene.sky);sky.addColorStop(.34,'#434d74');sky.addColorStop(1,scene.ground);
+  ctx.fillStyle=sky;ctx.fillRect(0,0,width,height);
+  for(let i=0;i<52;i++){
+    const x=(i*97.31+7)%width, y=(i*29.7+6)%143;
+    ellipse(x,y,i%9===0?1.55:.75,i%9===0?1.55:.75,i%4===0?'#ffe7b8b0':'#c2d7ff90');
+  }
+  const glow=ctx.createRadialGradient(354,64,10,354,64,78);
+  glow.addColorStop(0,'#ffe3a6a0');glow.addColorStop(1,'#ffe3a600');
+  ctx.fillStyle=glow;ctx.fillRect(270,0,170,150);
+  ellipse(354,64,31,31,'#ffe5b1');
+  if(stage<3) ellipse(369-stage*3,53,28,28,scene.sky);
+  star(401,39,7,'#ffe3a7');star(302,72,4,'#f1d4ff');
+  poly([[0,138],[67,95],[121,132],[178,87],[245,133],[306,91],[370,128],[434,86],[500,127],[500,465],[0,465]],'#2d3a5c');
+  poly([[0,164],[83,128],[148,153],[218,114],[282,128],[349,153],[423,125],[500,157],[500,465],[0,465]],scene.ground);
+  poly([[212,horizon],[288,horizon],[418,height],[82,height]],'#202b45');
+  stroke([[212,horizon],[82,height]],'#b5a8918a',2);
+  stroke([[288,horizon],[418,height]],'#b5a8918a',2);
+  for(let i=0;i<11;i++){
+    const y=horizon+((i*36+distance*.65)%374);
+    const p=groundProgress(y);
+    if(y>height) continue;
+    for(const line of [.5,1.5]){
+      stroke([[laneX(line,y),y],[laneX(line,y+8+p*11),y+8+p*11]],'#9198c061',1+p);
+    }
+  }
+  const sideItems=[];
+  for(let i=0;i<14;i++){
+    const y=horizon+((i*55+distance*.74)%385);
+    const p=groundProgress(y), sign=i%2===0?1:-1;
+    sideItems.push({i,y,p,x:250+sign*(roadSpan(y)+16+p*22+(i%3)*9),sign});
+  }
+  sideItems.sort((a,b)=>a.y-b.y);
+  for(const {i,y,p,x,sign} of sideItems){
+    const s=.32+p*.88;
+    sceneryItem(scene.setting,i,x,y,s,sign);
+    if(i%4===0){
+      star(x-sign*13,y-12,2+p*2,'#ffe4a789');
+      star(x+sign*17,y-29,1.7+p*2,'#dbe7ff89');
+    }
+  }
+}
+function envelope(x,y,s){
+  ctx.save();ctx.translate(x,y);ctx.scale(s,s);
+  ellipse(0,0,25,21,'#ffc98526');
+  round(-19,-13,38,26,5,'#ffe5a7');
+  stroke([[-17,-10],[0,3],[17,-10]],'#a25d76',2);
+  star(0,4,6,'#b65d87');
+  ctx.restore();
+}
+function drawItem(item){
+  if(item.y<horizon) return;
+  const x=laneX(item.lane,item.y), s=.44+groundProgress(item.y)*.57;
+  const y=item.y;
+  ctx.save();ctx.translate(x,y);ctx.scale(s,s);
+  ellipse(0,7,25,8,'#0d1329a3');
+  if(item.type==='letter'){
+    envelope(0,-14,1);
+  }else if(item.type==='box'){
+    round(-4,-7,8,18,2,'#b8a5c3');
+    round(-20,-29,40,25,8,'#a45685');
+    round(-16,-25,32,16,5,'#e193ac');
+    round(-10,-22,20,4,2,'#412748');
+    stroke([[15,-28],[15,-41],[25,-41]],'#ffdc95',3);
+    star(0,-13,4,'#ffe6a5');
+  }else if(item.type==='rock'){
+    poly([[-26,4],[-22,-10],[-9,-20],[13,-17],[24,-6],[24,5]],'#8790a9');
+    poly([[-22,-10],[-9,-20],[13,-17],[4,-7]],'#b7b9cb');
+    poly([[-26,4],[-22,-10],[4,-7],[16,5]],'#646b8a');
+  }else{
+    ellipse(0,0,27,10,'#131e44');
+    ellipse(-2,-2,23,7,'#586ca3');
+    stroke([[-14,-3],[-3,-4],[8,-3]],'#a2c6ef',2);
+  }
+  ctx.restore();
+}
+function drawCourier(){
+  const x=laneX(position,playerY), y=playerY;
+  const step=mode==='running'&&!reduceMotion?Math.sin(clock*16):0;
+  ctx.save();ctx.translate(x,y);
+  if(mode==='running' && clock<hurtUntil && Math.floor(clock*14)%2 && !reduceMotion) ctx.globalAlpha=.55;
+  ellipse(0,9,25,8,'#0a1029b0');
+  ellipse(-9,5+step*3,7,5,'#ebd9cb');ellipse(9,5-step*3,7,5,'#eee0cf');
+  poly([[-15,-26],[12,-27],[22,1],[-21,1]],'#8ba7dc');
+  poly([[-15,-26],[12,-27],[17,-4],[-17,-4]],'#a9b8ec');
+  ellipse(-9,-47,5.5,14,'#fff0d7');ellipse(8,-47,5.5,14,'#fff0d7');
+  ellipse(-9,-49,2.1,8.5,'#ed9db3');ellipse(8,-49,2.1,8.5,'#ed9db3');
+  ellipse(0,-32,19,16,'#f8ead9');
+  ellipse(-7,-35,2.2,2.7,'#25213c');ellipse(7,-35,2.2,2.7,'#25213c');
+  ellipse(0,-29,2.3,1.8,'#aa607d');
+  round(7,-19,14,14,4,'#745278');
+  stroke([[10,-18],[17,-18]],'#ebbda3',2);
+  if(mail) envelope(-17,-12,.49);
+  ctx.restore();
+}
+function paint(){
+  drawBackground();
+  const visible=objects.slice().sort((a,b)=>a.y-b.y);
+  for(const item of visible) if(item.y<playerY) drawItem(item);
+  drawCourier();
+  for(const item of visible) if(item.y>=playerY) drawItem(item);
+  for(const spark of particles) star(spark.x,spark.y,spark.life*8,spark.color);
+}
+function frame(now){
+  const dt=Math.min(.22,(now-(lastFrame||now))/1000);
+  lastFrame=now;
+  if(mode==='running'){
+    const steps=Math.max(1,Math.ceil(dt/(1/60)));
+    for(let i=0;i<steps && mode==='running';i++) update(dt/steps);
+    paint();
+  }
+  requestAnimationFrame(frame);
+}
+stageButton.addEventListener('click',()=>overlayAction());
+byId('left').addEventListener('click',()=>move(-1));
+byId('right').addEventListener('click',()=>move(1));
+byId('pause').addEventListener('click',pause);
+const guide=byId('guide');
+byId('help').addEventListener('click',()=>{
+  if(mode==='running') pause();
+  guide.showModal();
+});
+byId('closeGuide').addEventListener('click',()=>guide.close());
+window.addEventListener('keydown',event=>{
+  if(guide.open || event.altKey || event.ctrlKey || event.metaKey) return;
+  if(event.key==='ArrowLeft' || event.key==='ArrowRight'){
+    if(mode!=='running') return;
+    event.preventDefault();
+    if(!event.repeat) move(event.key==='ArrowLeft'?-1:1);
+  }else if(event.code==='Space' && (mode==='paused' || mode==='running') && !event.target.closest?.('button')){
+    event.preventDefault();
+    if(!event.repeat) {if(mode==='running') pause();else run();}
+  }
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden) pause();});
+reset(0,0);
+panel(levels[0].name,'방향키나 화면 버튼으로 이동하세요. 별 편지를 챙긴 뒤 우체통이 있는 길로 들어가면 배달됩니다.','배달 시작',run,false);
+paint();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
