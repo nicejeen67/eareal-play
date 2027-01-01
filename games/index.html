@@ -22,8 +22,8 @@ h1{font-size:clamp(30px,3.4vw,45px);letter-spacing:-2.5px;line-height:1.3}
 .bar span,footer{color:#979fb1;font-size:14px}
 .bar b{color:#c2fc69}
 section{display:grid;grid-template-columns:repeat(2,1fr);gap:26px}
-.card{--tone:#c3adff;position:relative;isolation:isolate;overflow:hidden;border-radius:20px;border:1px solid #323744;background:#191c25;color:inherit;text-decoration:none;display:flex;flex-direction:column;transition:border-color .22s}
-.card.tank{--tone:#ffbf72}
+.card{--tone:#ffbf72;position:relative;isolation:isolate;overflow:hidden;border-radius:20px;border:1px solid #323744;background:#191c25;color:inherit;text-decoration:none;display:flex;flex-direction:column;transition:border-color .22s}
+.card+.card{--tone:#c3adff}
 figure{position:relative;margin:0;aspect-ratio:1.73;overflow:hidden}
 img,figure:after{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .55s}
 figure:after{content:"";background:linear-gradient(transparent 52%,#191c25)}
@@ -35,7 +35,8 @@ small{color:var(--tone);font:700 12px Arial;letter-spacing:2px}
 h2{font-size:clamp(28px,3vw,37px);letter-spacing:-2px;margin:4px 0 8px}
 p{color:#b6bccb;line-height:1.75;letter-spacing:-.45px;margin-bottom:26px}
 .action{margin-top:auto;border-top:1px solid #333743;padding-top:22px;font-size:13px;color:#afb6c6;gap:10px}
-strong{display:flex;align-items:center;gap:10px;border-radius:9px;padding:11px 20px;background:#c3adff;color:#11131c;font-size:15px}
+strong{display:flex;align-items:center;gap:10px;border-radius:9px;padding:11px 20px;background:var(--tone);color:#11131c;font-size:15px}
+section[aria-labelledby="mmorpg"] .action strong{background:#c3adff}
 strong svg{width:16px;height:16px;fill:currentColor;stroke:none}
 footer{justify-content:center;gap:9px;margin-top:28px;font-size:13px}
 footer{flex-wrap:wrap}
@@ -151,7 +152,7 @@ main [hidden]{display:none!important}
 <p id="no-results" role="status" hidden>일치하는 게임이 없습니다. 다른 이름으로 검색해 보세요.</p>
 <h2 class="genre" id="mmorpg">MMORPG</h2>
 <section aria-labelledby="mmorpg">
-<div class="card"><a href="#pd-tools" data-pd-game="https://nicejeen67.github.io/eareal-play/" aria-haspopup="dialog">
+<div class="card" style="--tone:#c3adff"><a href="#pd-tools" data-pd-game="https://nicejeen67.github.io/eareal-play/" aria-haspopup="dialog">
 <figure><img src="../stages/01/map.webp" alt="보랏빛 하늘 아래 펼쳐진 어리얼의 환승역"><span class="tag">액션 RPG</span><span class="platform"><svg viewBox="0 0 24 20" aria-hidden="true"><path d="M11 15H3a1.5 1.5 0 0 1-1.5-1.5v-10A1.5 1.5 0 0 1 3 2h14a1.5 1.5 0 0 1 1.5 1.5V5M9 15v3m-3 0h6"/><rect x="14.5" y="7.5" width="8" height="11" rx="1.5"/><path d="M18 16h1"/></svg><span>PC,모바일 최적화</span></span></figure>
 <article><small>THE RIFT OF EAREAL</small><h2>어리얼의 틈</h2>
 <p>다섯 전사 중 한 명을 선택해 포털을 건너세요. 전용 무기와 특수 기술로 10단계 전장의 보스에 도전하세요.</p>
@@ -171,7 +172,7 @@ main [hidden]{display:none!important}
 <button onclick="document.getElementById('sw-team').showModal();document.getElementById('sw-frame').src='sw-team.html'"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>캐릭터 보기</button>
 <button data-src="media/Stage10_Robot.mp4"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M10 9v6l5-3Z"/></svg>인트로 영상</button>
 </div></div>
-<div class="card tank"><a href="#pd-tools" data-pd-game="https://nicejeen67.github.io/T-27/game.html" aria-haspopup="dialog">
+<div class="card" style="--tone:#ffbf72"><a href="#pd-tools" data-pd-game="https://nicejeen67.github.io/T-27/game.html" aria-haspopup="dialog">
 <figure><img src="iron.webp" alt="눈 덮인 산길을 달리는 전차"><span class="tag">전차 전략</span><span class="platform"><svg viewBox="0 0 24 20" aria-hidden="true"><path d="M11 15H3a1.5 1.5 0 0 1-1.5-1.5v-10A1.5 1.5 0 0 1 3 2h14a1.5 1.5 0 0 1 1.5 1.5V5M9 15v3m-3 0h6"/><rect x="14.5" y="7.5" width="8" height="11" rx="1.5"/><path d="M18 16h1"/></svg><span>PC최적화, 모바일 사용가능</span></span></figure>
 <article><small>TACTICAL ARMOR</small><h2>T-27</h2>
 <p>서로 다른 역할을 맡은 전차를 지휘하세요. 전투 보상으로 기체를 강화하며 사계절의 전장을 돌파하세요.</p>
