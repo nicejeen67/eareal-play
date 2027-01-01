@@ -75,12 +75,12 @@ dialog{width:min(430px,calc(100% - 24px));border:1px solid var(--line);border-ra
 <header><strong><span aria-hidden="true">◎</span> 카니발 사격장</strong><div class="actions"><button id="shotSound" type="button">총소리 켜짐</button><button type="button" id="testShot">총소리 듣기</button><button id="help">게임 방법</button></div></header>
 <main>
 <section id="setup">
-<div class="headline"><div><h1>1인 표적 사격</h1><p>권총 50m 또는 제식총 원거리 코스를 골라 10단계에 도전하세요.</p></div></div>
+<div class="headline"><div><h1>1인 표적 사격</h1><p>권총 60m 또는 제식총 원거리 코스를 골라 10단계에 도전하세요.</p></div></div>
 <div class="columns">
 <section class="panel" aria-labelledby="modelsTitle">
 <h2 id="modelsTitle">종목과 모델 선택</h2>
 <div class="model-columns" id="modelLists">
-<section aria-labelledby="pistolTitle"><h3 id="pistolTitle">권총 · 50m</h3><div class="model-grid" id="pistolList"></div></section>
+<section aria-labelledby="pistolTitle"><h3 id="pistolTitle">권총 · 60m</h3><div class="model-grid" id="pistolList"></div></section>
 <section aria-labelledby="rifleTitle"><h3 id="rifleTitle">제식총 · 원거리</h3><div class="model-grid" id="rifleList"></div></section>
 </div>
 </section>
@@ -120,7 +120,10 @@ dialog{width:min(430px,calc(100% - 24px));border:1px solid var(--line);border-ra
 <div class="booth">
 <canvas id="board" width="840" height="460" tabindex="0" aria-label="원거리 표적 사격장. 화면 아래에 선택한 모델이 표시됩니다. 클릭과 터치 또는 방향키와 스페이스를 사용하세요."></canvas>
 <div class="curtain" id="overlay">
-<div class="callout"><h2 id="overlayTitle"></h2><p id="overlayText"></p><button type="button" class="primary" id="next"></button></div>
+<div class="callout"><h2 id="overlayTitle"></h2><p id="overlayText"></p>
+<button type="button" class="primary" id="next"></button>
+<button type="button" id="exitGame" hidden>게임 종료</button>
+<p id="closeHint" role="status" hidden>자동으로 닫을 수 없습니다. 탭의 닫기 버튼을 눌러 주세요.</p></div>
 </div>
 </div>
 <p id="feedback" class="feedback" aria-live="polite"></p>
@@ -141,7 +144,7 @@ dialog{width:min(430px,calc(100% - 24px));border:1px solid var(--line);border-ra
 <li>권총 또는 제식총을 고른 뒤 그림과 사진을 보고 모델을 선택하세요.</li>
 <li>표적이 보이면 마우스로 클릭하거나 화면에서 터치하세요. 키보드에서는 방향키로 조준하고 스페이스로 시도할 수 있어요.</li>
 <li>단계마다 표적은 5개입니다. 각 표적에 한 번 시도할 수 있어요. 정중앙은 100점이며 바깥쪽은 75·50·25점, 표적 밖은 0점입니다.</li>
-<li>권총 50m 코스에는 원형 종이 과녁, 제식총 코스에는 100m 사각·150m 팝업·200m 이동 표적이 나옵니다.</li>
+<li>권총 60m 코스에는 원형 종이 과녁, 제식총 코스에는 120m 사각·180m 팝업·240m 이동 표적이 나옵니다.</li>
 </ol>
 <form method="dialog"><button class="primary" type="submit">닫기</button></form>
 </dialog>
@@ -159,10 +162,10 @@ const sections=[
 ];
 const models=sections.flatMap(section=>section.models);
 const targetTypes={
-  paper:{name:'원형 종이 과녁',meters:50,category:0,factor:1},
-  plate:{name:'사각 표적',meters:100,category:1,factor:.88},
-  popup:{name:'팝업 표적',meters:150,category:1,factor:.75},
-  moving:{name:'이동 표적',meters:200,category:1,factor:.70}
+  paper:{name:'원형 종이 과녁',meters:60,category:0,factor:1},
+  plate:{name:'사각 표적',meters:120,category:1,factor:.88},
+  popup:{name:'팝업 표적',meters:180,category:1,factor:.75},
+  moving:{name:'이동 표적',meters:240,category:1,factor:.70}
 };
 const rifleSequence=['plate','popup','moving','popup','moving'];
 const slotsPerTurn=5;
@@ -191,8 +194,8 @@ function pattern(seed,stage,category){
     const candidates=spots.filter(x=>x!==last);
     last=candidates[Math.floor(random()*candidates.length)];
     return {id,kind,category,meters,x:kind==='moving'?420:last,
-      y:meters===50?247:meters===100?215:meters===150?194:180,
-      r:rule.radius*factor,
+      y:meters===60?236:meters===120?207:meters===180?189:177,
+      r:rule.radius*factor*.8,
       offset:kind==='popup'?155+Math.round(random()*170):0,
       phase:random()*Math.PI*2, speed:kind==='moving'?2.35+stage*.20:0};
   });
@@ -356,7 +359,7 @@ foregroundCanvas.width=540;
 foregroundCanvas.height=245;
 let foregroundModel=-1;
 const motion=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const descriptions=['50m 원형 종이 과녁만 사용하는 코스입니다.','100m 사각, 150m 팝업, 200m 이동 표적이 등장하는 코스입니다.'];
+const descriptions=['60m 원형 종이 과녁만 사용하는 코스입니다.','120m 사각, 180m 팝업, 240m 이동 표적이 등장하는 코스입니다.'];
 const modelCards=[];
 let category=0,selected=[0,pistolPhotos.length];
 let state=null,aim=null,flash=null,target=null,pauseAt=null,paintKey=null;
@@ -496,6 +499,8 @@ function overlay(title,text,label){
   $('overlayTitle').textContent=title;
   $('overlayText').textContent=text;
   $('next').hidden=!label;
+  $('exitGame').hidden=!label;
+  $('closeHint').hidden=true;
   if(label) $('next').textContent=label;
 }
 
@@ -516,7 +521,7 @@ function scoreBoard(){
 function newRun(player){
   state={mode:'countdown',player,category,model:selected[category],stage:1,total:0,hits:0,rounds:[],seed:Math.floor(Math.random()*2147483647)};
   $('setup').hidden=true;$('game').hidden=false;
-  $('gameTitle').textContent=category===0?'권총 50m 사격':'제식총 원거리 사격';
+  $('gameTitle').textContent=category===0?'권총 60m 사격':'제식총 원거리 사격';
   $('gameModel').textContent=state.player+' · '+models[state.model];
   startStage();
   window.scrollTo(0,0);
@@ -713,6 +718,10 @@ $('startForm').onsubmit=event=>{
   event.preventDefault();
   prepareShots();
   if(currentPlayer) newRun(currentPlayer);
+};
+$('exitGame').onclick=()=>{
+  window.close();
+  setTimeout(()=>{ if(!window.closed) $('closeHint').hidden=false; },400);
 };
 $('next').onclick=()=>{
   if(state.mode==='done'){newRun(state.player);return;}
